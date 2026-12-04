@@ -11,17 +11,19 @@ function buildBackup(){
 }
 // Проверка файла; возвращает {data,exported} или {err:'понятный текст'}
 function parseBackup(text){
-  if(typeof text!=='string'||text.length>BACKUP_MAX)return{err:'Файл слишком большой или повреждён'};
+  if(typeof text!=='string'||new TextEncoder().encode(text).byteLength>BACKUP_MAX)return{err:'Файл слишком большой или повреждён'};
   let o;try{o=JSON.parse(text)}catch(e){return{err:'Это не файл копии ЯмогУ!'}}
-  if(!o||o.app!=='yamogu-web'||!o.data||typeof o.data!=='object')return{err:'Это не файл копии ЯмогУ!'};
-  if(o.format>BACKUP_FORMAT)return{err:'Копия сделана более новой версией приложения. Обновите приложение.'};
-  const d=o.data;
-  if(!d.kids||!['kirill','vika'].every(id=>d.kids[id]&&Array.isArray(d.kids[id].tasks)))return{err:'В файле нет данных детей'};
-  return{data:d,exported:o.exported};
+  if(!o||Array.isArray(o)||o.app!=='yamogu-web'||!o.data||typeof o.data!=='object'||Object.keys(o).some(k=>!['app','format','exported','data'].includes(k)))return{err:'Это не файл копии ЯмогУ!'};
+  if(Number.isInteger(o.format)&&o.format>BACKUP_FORMAT)return{err:'Копия сделана более новой версией приложения. Обновите приложение.'};
+  if(o.format!==BACKUP_FORMAT)return{err:'Неизвестный формат копии. Нужен файл, сохранённый в ЯмогУ!'};
+  if(o.exported!==undefined&&(typeof o.exported!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(o.exported)||!Number.isFinite(Date.parse(o.exported))||new Date(o.exported).toISOString()!==o.exported))return{err:'В копии неверно указана дата сохранения'};
+  try{const data=StateSchema.validate(o.data);delete data.pin;delete data._t;return{data,exported:o.exported}}
+  catch(e){return{err:e.message||'Файл копии повреждён'}};
 }
 function restoreBackup(d){
   const keepPin=S.pin;
-  S=normalize(d);S.pin=keepPin||null;S.lastBackup=dayStr();
+  const next=normalize(StateSchema.validate(d));next.pin=keepPin||null;next.lastBackup=dayStr();
+  S=next;
   if(S.cur&&!S.kids[S.cur])S.cur=null;
   introOpen=false;parentPage='hub';wishPage='main';
   save();Store.flush();applyNames();
@@ -55,11 +57,11 @@ function confirmRestore(text){
   const r=parseBackup(text);if(r.err)return toast(r.err);
   const d=r.data,cnt=id=>d.kids[id].tasks.length+' '+plural(d.kids[id].tasks.length,'задание','задания','заданий')+', монет '+(d.kids[id].coins||0);
   const when=r.exported?new Date(r.exported).toLocaleDateString('ru-RU'):'неизвестно';
-  const m=modal(`<h3>Восстановить данные?</h3><p class="ip">Копия от ${when}:<br>Кирилл: ${cnt('kirill')}<br>Вика: ${cnt('vika')}</p>
+  const m=modal(`<h3>Восстановить данные?</h3><p class="ip">Копия от ${esc(when)}:<br>Кирилл: ${esc(cnt('kirill'))}<br>Вика: ${esc(cnt('vika'))}</p>
     <p class="ip"><b>Все данные на этом телефоне будут заменены данными из копии.</b> PIN останется прежним.</p>
     <button class="btn full red" id="rs-ok">Заменить данные</button><button class="btn full soft" id="rs-no" style="margin-top:8px">Отмена</button>`);
   m.querySelector('#rs-no').onclick=()=>m.remove();
-  m.querySelector('#rs-ok').onclick=()=>{restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()};
+  m.querySelector('#rs-ok').onclick=()=>{try{restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()}catch(e){toast(e.message||'Не удалось восстановить копию')}};
 }
 document.addEventListener('change',async e=>{
   if(!e.target||e.target.id!=='bk-file'||!e.target.files||!e.target.files[0])return;

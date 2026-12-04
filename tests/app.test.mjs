@@ -370,3 +370,48 @@ test('Запуск: у существующего пользователя эк�
   assert.equal(await p.locator('.wl').count(), 0);
   assert.ok(await p.isVisible('nav,[data-act=who]'));
 }));
+
+test('Безопасный импорт: повреждённый файл не меняет семью и не создаёт HTML в предпросмотре', async () => session(async s => {
+  const p=s.page;await asKirill(p);await toParent(p,'2468','settings');
+  const good=await p.evaluate(()=>{K().coins=57;save();return buildBackup()});
+  for(const field of ['coins','log','wish']){
+    const o=JSON.parse(good);if(field==='coins')o.data.kids.kirill.coins='<b id="backup-injected">X</b>';
+    if(field==='log')o.data.kids.kirill.log={};
+    if(field==='wish')o.data.kids.kirill.wishes=[{id:'negative',title:'Подарок',price:-100}];
+    await p.setInputFiles('#bk-file',{name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(o))});
+    await p.waitForSelector('.toast');
+    assert.equal(await p.locator('#rs-ok,#backup-injected').count(),0);
+    assert.equal(await p.evaluate(()=>K().coins),57);
+  }
+  assert.equal(await p.evaluate(()=>{const original=S;const before=JSON.stringify(S);try{const bad=JSON.parse(buildBackup()).data;bad.kids.vika.log={};restoreBackup(bad)}catch{}return S===original&&JSON.stringify(S)===before}),true,'прямой вызов тоже проверяет данные до подмены S');
+  await s.reopen();await asKirill(s.page);assert.equal(await s.page.evaluate(()=>K().coins),57,'прежние данные пережили перезапуск');
+}));
+
+test('Имена из копии остаются текстом во всех представлениях, PIN устройства сохраняется',async()=>session(async s=>{
+  const p=s.page;await asKirill(p);await toParent(p,'2468','settings');
+  const name='<b id="bk-tag">А</b>',other='" autofocus="x';
+  const copy=await p.evaluate(([name,other])=>{const o=JSON.parse(buildBackup());o.data.kids.kirill.name=name;o.data.kids.vika.name=other;o.data.pin={salt:'foreign',hash:'a'.repeat(64)};return JSON.stringify(o)},[name,other]);
+  await p.setInputFiles('#bk-file',{name:'safe-names.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');
+  assert.equal(await p.locator('#bk-tag,[autofocus]').count(),0);
+  assert.ok((await p.locator('.pkid').first().textContent()).includes(name));
+  const views=await p.evaluate(()=>{
+    const inspect=(label,html)=>{const fragment=document.createElement('template');fragment.innerHTML=html;return{label,bad:!!fragment.content.querySelector('#bk-tag,[autofocus]'),text:fragment.content.textContent}};
+    const result=[];for(const page of ['hub','tasks','settings']){parentPage=page;result.push(inspect('parent '+page,viewParent()))}
+    for(const step of [8,10,11,21,22]){S.intro.step=step;S.intro.wk='kirill';S.intro.draft=[];result.push(inspect('intro '+step,introView()))}
+    S.onb.step=1;result.push(inspect('onboarding',onboardView()));result.push(inspect('topbar',topbar('Привет,')));
+    return result;
+  });
+  for(const view of views)assert.equal(view.bad,false,view.label);
+  await p.evaluate(()=>{introOpen=false;parentPage='tasks';taskForm({})});assert.equal(await p.locator('.modal #bk-tag').count(),0);await p.evaluate(()=>document.querySelector('.modal').remove());
+  await p.evaluate(()=>goalForm({}));assert.equal(await p.locator('.modal #bk-tag').count(),0);await p.evaluate(()=>document.querySelector('.modal').remove());
+  assert.equal(await p.evaluate(()=>checkPin('2468')),true);
+  await p.evaluate(()=>{S.intro=freshIntro();save()});await s.reopen();await asKirill(s.page);
+  assert.equal(await s.page.evaluate(()=>K().name),name);assert.equal(await s.page.locator('#bk-tag,[autofocus]').count(),0);
+}));
+
+test('Покупки: отрицательная или строковая цена не создаёт монет и неверный переход не меняет покупку',async()=>session(async s=>{
+  const p=s.page;await asKirill(p);
+  const results=await p.evaluate(()=>{const k=K();k.coins=100;const out=[];for(const price of [-100,'10',1.5,Infinity]){k.wishes=[{id:'bad-price',title:'Подарок',price}];out.push(buyWish(k,'bad-price'))}k.wishes=[];return{out,balance:avail(k),count:k.purchases.length}});
+  assert.deepEqual(results,{out:['INVALID_PRICE','INVALID_PRICE','INVALID_PRICE','INVALID_PRICE'],balance:100,count:0});
+  assert.deepEqual(await p.evaluate(()=>{K().purchases=[{id:'p-test',wishId:'w-test',title:'Книга',price:10,status:'BOUGHT'}];return[setPurchase(K(),'p-test','INVALID'),K().purchases[0].status]}),[false,'BOUGHT']);
+}));
