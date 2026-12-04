@@ -74,6 +74,7 @@ test('«Забыли PIN?»: нужно слово УДАЛИТЬ, потом н
   await p.click('[data-act=forgot]'); await p.fill('#fg-w', 'нет'); await p.click('#fg-ok');
   assert.equal(await p.evaluate(() => !!S.pin), true, 'без слова ничего не удаляется');
   await p.fill('#fg-w', 'удалить'); await p.click('#fg-ok');
+  await p.waitForSelector('#fg-ok',{state:'detached'}); // сброс завершается после подтверждённой записи, не сразу после click
   assert.equal(await p.evaluate(() => S.pin), null);
   await p.fill('#pin', '1357'); await p.click('[data-act=newpin]'); await exitIntro(p); await p.waitForSelector('text=Моя семья');
 }));
@@ -582,4 +583,39 @@ test('Вкладки: браузер без Web Locks открывается б�
   assert.deepEqual(await second.evaluate(()=>[Store.canWrite(),Store.status().editing.supported]),[false,false]);
   assert.match(await second.locator('#storage-status').textContent(),/не поддерживает/);assert.equal(await second.locator('#take-editor').count(),0);
   assert.equal(await second.evaluate(async()=>{K().coins=0;return(await save()).code}),'READ_ONLY');assert.deepEqual(await storedCopies(first),before);await second.close();
+}));
+
+test('Доработка: вчерашнее задание видно в кабинете и маршруте, награда один раз',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468','review');
+ const dates=await p.evaluate(async()=>{const today=dayStr(),yesterday=addDays(today,-1),tomorrow=addDays(today,1);K().tasks=[{id:'carry',title:'Вернувшийся рюкзак',coins:10,xp:5,status:'WAITING_APPROVAL',date:yesterday}];await save();render();return{today,yesterday,tomorrow}});
+ await p.click('[data-act=reject][data-id=carry]');await p.evaluate(()=>{parentPage='tasks';render()});assert.equal(await p.locator('[data-act=del][data-id=carry]').count(),1);
+ await kidMode(p);await p.click('[data-tab=route]');assert.equal(await p.locator('.rnode[data-id=carry]').count(),1);
+ await p.clock.setFixedTime(new Date(dates.tomorrow+'T12:00:00'));await p.evaluate(()=>render());assert.equal(await p.locator('.rnode[data-id=carry]').count(),1,'доработка не исчезает на следующий день');
+ await p.click('.rnode[data-id=carry]');await p.click('#rt-ok');await toParent(p,'2468','review');await p.click('[data-act=review][data-id=carry]');await p.click('[data-help=INDEPENDENT]');await p.click('#rv-ok');
+ assert.deepEqual(await p.evaluate(()=>[K().coins,K().xp,K().log.length,K().tasks[0].returnedFrom,K().tasks[0].date]),[10,5,1,dates.yesterday,dates.tomorrow]);
+ await p.evaluate(()=>approve('carry'));assert.equal(await p.evaluate(()=>K().coins),10);
+ const backup=await p.evaluate(()=>parseBackup(buildBackup()));assert.equal(backup.data.kids.kirill.tasks[0].returnedFrom,dates.yesterday);
+ await s.reopen();assert.deepEqual(await s.page.evaluate(()=>[K().coins,K().log.length,K().tasks[0].returnedFrom]),[10,1,dates.yesterday]);
+}));
+
+test('Повторы: пропуск переживает render/reload, завтра появляется, остановка сохраняет награду',async()=>session(async s=>{
+ let p=s.page;await asKirill(p);await toParent(p,'2468','tasks');
+ const dates=await p.evaluate(async()=>{K().tasks=[];K().templates=[{id:'daily',title:'Собрать вещи',coins:10,xp:5,rec:'daily',active:true}];ensureOcc();await Store.flush();render();return{today:dayStr(),tomorrow:addDays(dayStr(),1),after:addDays(dayStr(),2)}});
+ await p.locator('[data-act=del]').click();await p.evaluate(()=>render());assert.equal(await p.evaluate(()=>todays(K()).length),0);
+ assert.equal(await p.evaluate(()=>parseBackup(buildBackup()).data.kids.kirill.skippedOccurrences.length),1);
+ await s.reopen();p=s.page;await asKirill(p);assert.equal(await p.evaluate(()=>todays(K()).length),0);
+ await p.clock.setFixedTime(new Date(dates.tomorrow+'T12:00:00'));await p.evaluate(()=>render());assert.equal(await p.evaluate(()=>todays(K()).length),1);
+ await toParent(p,'2468','tasks');await p.evaluate(async()=>{const id=todays(K())[0].id;submit(id);approve(id);await Store.flush();render()});
+ await p.click('[data-act=deltpl][data-id=daily]');await p.clock.setFixedTime(new Date(dates.after+'T12:00:00'));await p.evaluate(()=>render());
+ assert.deepEqual(await p.evaluate(()=>[todays(K()).length,K().coins,K().log.length,K().tasks[0].status,K().templates[0].active]),[0,10,1,'COMPLETED',false]);
+ await s.reopen();assert.deepEqual(await s.page.evaluate(()=>[K().coins,K().log.length,K().templates[0].active]),[10,1,false]);
+}));
+
+test('Подтверждение: отклонённая награда не объявляется выданной',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468','review');
+ await p.evaluate(async()=>{K().coins=1e12;K().tasks=[{id:'overflow',title:'Проверка предела',coins:10,xp:5,status:'WAITING_APPROVAL'}];await save();render()});
+ await p.click('[data-act=review][data-id=overflow]');await p.click('[data-help=INDEPENDENT]');await p.click('#rv-ok');
+ await p.getByText('Задание не подтверждено. Проверьте его состояние и награду.',{exact:true}).waitFor();
+ assert.equal(await p.getByText('Награда выдана',{exact:true}).count(),0);
+ assert.deepEqual(await p.evaluate(()=>[K().coins,K().xp,K().log.length,K().tasks[0].status]),[1e12,0,0,'WAITING_APPROVAL']);
 }));

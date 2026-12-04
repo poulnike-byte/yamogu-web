@@ -64,7 +64,7 @@ function reviewDialog(id){
     <button class="btn full soft" id="rv-back" style="margin-top:8px">Вернуть</button><button class="btn full soft" id="rv-no" style="margin-top:8px">Закрыть</button>`);
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-help]');if(!b)return;help=b.dataset.help;
     m.querySelectorAll('[data-help]').forEach(x=>x.classList.toggle('on',x===b));m.querySelector('#rv-ok').disabled=false});
-  m.querySelector('#rv-ok').onclick=async()=>{if(!help||m.dataset.busy)return;m.dataset.busy='1';m.querySelectorAll('button').forEach(b=>b.disabled=true);approve(id,help);const result=await Store.flush();m.remove();if(result.ok){toast('Награда выдана');playSound('ok');celebrate()}render()};
+  m.querySelector('#rv-ok').onclick=async()=>{if(!help||m.dataset.busy)return;m.dataset.busy='1';m.querySelectorAll('button').forEach(b=>b.disabled=true);if(!approve(id,help)){m.remove();toast('Задание не подтверждено. Проверьте его состояние и награду.',true);render();return}const result=await Store.flush();m.remove();if(result.ok){toast('Награда выдана');playSound('ok');celebrate()}render()};
   m.querySelector('#rv-back').onclick=()=>{reject(id);m.remove();render()};
   m.querySelector('#rv-no').onclick=()=>m.remove();
 }
