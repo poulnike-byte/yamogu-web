@@ -491,3 +491,95 @@ test('Хранилище: при первом отказе взрослый мо
   await storageFault(p,'none');await p.locator('#storage-status').getByRole('button',{name:'Повторить',exact:true}).click();await p.waitForSelector('#storage-status',{state:'hidden'});
   await storageFault(p,'both-error');assert.equal(await p.evaluate(()=>setPin('1357')),false);assert.equal(await p.evaluate(()=>checkPin('2468')),true);assert.equal(await p.evaluate(()=>checkPin('1357')),false);
 }));
+
+test('Вкладки: устаревший снимок не стирает подтверждённую награду',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(()=>save());
+  const second=await first.context().newPage();await second.goto(base);await second.waitForFunction(()=>S&&S.cur==='kirill');
+  await first.evaluate(async()=>{K().tasks.push({id:'tabs-award',title:'Рюкзак',coins:10,xp:5,status:'WAITING_APPROVAL'});approve('tabs-award','INDEPENDENT');await Store.flush()});
+  await second.evaluate(async()=>{K().name='Соня';await save()});
+  const third=await first.context().newPage();await third.goto(base);await third.waitForFunction(()=>S&&S.cur==='kirill');
+  assert.deepEqual(await third.evaluate(()=>[K().coins,K().xp,K().log.length]),[10,5,1],'устаревшая вкладка не может стереть награду');
+  await second.close();await third.close();
+}));
+
+async function companion(first,init){
+  const page=await first.context().newPage();page.on('pageerror',e=>{throw e});
+  if(init)await page.addInitScript(init);await page.goto(base);await page.waitForFunction(()=>S&&S.cur==='kirill');return page;
+}
+
+test('Вкладки: передача загружает свежие данные и повторно закрывает кабинет PIN',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(()=>save());
+  const second=await companion(first);
+  assert.deepEqual(await second.evaluate(()=>[Store.canWrite(),document.getElementById('app').inert]),[false,true]);
+  assert.equal(await first.evaluate(()=>Store.canWrite()),true);
+  if(process.env.YAMOGU_TABS_CAPTURE_DIR){const target=path.resolve(process.env.YAMOGU_TABS_CAPTURE_DIR);fs.mkdirSync(target,{recursive:true});for(const width of [390,1024]){await second.setViewportSize({width,height:844});await second.screenshot({path:path.join(target,'readonly-'+width+'.png'),fullPage:true});assert.equal(await second.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)}await second.setViewportSize({width:420,height:900})}
+  await first.evaluate(async()=>{K().coins=17;unlocked=true;await save()});
+  await second.click('#take-editor');await second.waitForFunction(()=>Store.canWrite());
+  assert.deepEqual(await second.evaluate(()=>[K().coins,unlocked,document.getElementById('app').inert]),[17,false,false]);
+  assert.deepEqual(await first.evaluate(()=>[Store.canWrite(),unlocked,document.getElementById('app').inert]),[false,false,true]);
+  assert.equal(await first.evaluate(async()=>{K().coins=999;return(await save()).code}),'READ_ONLY');
+  await second.evaluate(async()=>{K().name='Соня';await save()});
+  assert.equal(await first.evaluate(()=>Store.takeControl()),true);
+  assert.deepEqual(await first.evaluate(()=>[K().coins,K().name]),[17,'Соня']);
+  await second.close();await s.reopen();assert.deepEqual(await s.page.evaluate(()=>[K().coins,K().name]),[17,'Соня']);
+}));
+
+test('Вкладки: открытый черновик и ошибка сохранения запрещают передачу',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(()=>save());const second=await companion(first);
+  await first.evaluate(()=>taskForm({}));await first.fill('#f-t','Не потерять черновик');
+  assert.equal(await second.evaluate(()=>Store.takeControl()),false);
+  assert.equal(await first.inputValue('#f-t'),'Не потерять черновик');assert.equal(await first.evaluate(()=>Store.canWrite()),true);
+  await first.evaluate(()=>document.querySelector('.modal').remove());await storageFault(first,'both-abort');
+  assert.equal(await first.evaluate(async()=>{K().name='Лиза';return(await save()).ok}),false);
+  assert.equal(await second.evaluate(()=>Store.takeControl()),false);
+  assert.deepEqual(await first.evaluate(()=>[K().name,Store.canWrite()]),['Лиза',true]);
+  await storageFault(first,'none');await first.evaluate(()=>save());
+  assert.equal(await second.evaluate(()=>Store.takeControl()),true);assert.equal(await second.evaluate(()=>K().name),'Лиза');await second.close();
+}));
+
+test('Вкладки: передача дожидается настоящей транзакции IndexedDB',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(()=>save());const second=await companion(first);
+  await first.evaluate(()=>{
+    const original=IDBDatabase.prototype.transaction;window.holdEditorTransaction=true;window.transactionHeld=false;
+    IDBDatabase.prototype.transaction=function(...args){const tx=original.apply(this,args);if(args[1]==='readwrite'){
+      IDBDatabase.prototype.transaction=original;const store=tx.objectStore('kv');
+      const spin=()=>{const req=store.get('state');req.onsuccess=()=>{window.transactionHeld=true;if(window.holdEditorTransaction)spin()}};spin();
+    }return tx};
+    K().coins=23;window.pendingEditorSave=save();
+  });
+  await first.waitForFunction(()=>window.transactionHeld&&Store.status().pending>0);
+  await second.evaluate(()=>{window.transferResult=undefined;window.transferAttempt=Store.takeControl().then(value=>{window.transferResult=value})});
+  await first.waitForFunction(()=>!Store.canWrite()); // владелец закрывает очередь для новых записей
+  assert.equal(await second.evaluate(()=>window.transferResult),undefined);
+  assert.equal(await first.evaluate(async()=>{K().coins=900;return(await save()).code}),'READ_ONLY');
+  await first.evaluate(()=>{window.holdEditorTransaction=false});await first.evaluate(()=>window.pendingEditorSave);
+  await second.waitForFunction(()=>window.transferResult===true);assert.equal(await second.evaluate(()=>K().coins),23);await second.close();
+}));
+
+test('Вкладки: без BroadcastChannel нет перехвата; закрытие владельца освобождает запись',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(async()=>{K().coins=31;await save()});
+  const second=await companion(first,()=>{window.BroadcastChannel=class{constructor(){throw Error('Unavailable for test')}}});
+  assert.equal(await second.evaluate(()=>Store.takeControl()),false);assert.equal(await first.evaluate(()=>Store.canWrite()),true);
+  await first.goto('about:blank');assert.equal(await second.evaluate(()=>Store.takeControl()),true);assert.equal(await second.evaluate(()=>K().coins),31);
+  await second.evaluate(async()=>{K().coins=32;await save()});
+  await first.goBack();await first.waitForFunction(()=>typeof S!=='undefined'&&S);
+  assert.deepEqual(await first.evaluate(()=>[Store.canWrite(),K().coins]),[false,32]);await second.close();
+}));
+
+test('Вкладки: одновременные запросы дают право записи только одному окну',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(()=>save());const second=await companion(first),third=await companion(first);
+  await Promise.all([second.evaluate(()=>Store.takeControl()),third.evaluate(()=>Store.takeControl())]);
+  const flags=await Promise.all([first,second,third].map(page=>page.evaluate(()=>Store.canWrite())));assert.equal(flags.filter(Boolean).length,1);
+  const outcomes=await Promise.all([first,second,third].map((page,i)=>page.evaluate(async i=>{K().coins=40+i;return(await save()).ok},i)));
+  assert.equal(outcomes.filter(Boolean).length,1,'хранилище принимает запись только редактора');
+  const fourth=await companion(first);assert.equal(await fourth.evaluate(()=>K().coins),40+flags.indexOf(true));
+  await second.close();await third.close();await fourth.close();
+}));
+
+test('Вкладки: браузер без Web Locks открывается без права изменения данных',async()=>session(async s=>{
+  const first=s.page;await asKirill(first);await first.evaluate(async()=>{K().coins=51;await save()});const before=await storedCopies(first);
+  const second=await companion(first,()=>{Object.defineProperty(navigator,'locks',{value:undefined,configurable:true})});
+  assert.deepEqual(await second.evaluate(()=>[Store.canWrite(),Store.status().editing.supported]),[false,false]);
+  assert.match(await second.locator('#storage-status').textContent(),/не поддерживает/);assert.equal(await second.locator('#take-editor').count(),0);
+  assert.equal(await second.evaluate(async()=>{K().coins=0;return(await save()).code}),'READ_ONLY');assert.deepEqual(await storedCopies(first),before);await second.close();
+}));

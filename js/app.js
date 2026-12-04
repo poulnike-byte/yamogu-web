@@ -41,6 +41,7 @@ const todays=k=>k.tasks.filter(isToday);
 const occursOn=(rec,s)=>{const [y,m,d]=s.split('-').map(Number),w=new Date(y,m-1,d).getDay();return rec==='daily'||(rec==='weekdays'&&w>=1&&w<=5)};
 // Создаёт на сегодня задания по активным шаблонам; безопасно вызывать сколько угодно раз. Возвращает, сколько создано.
 function ensureOcc(){
+  if(!Store.canWrite())return 0;
   const day=dayStr();let n=0;
   for(const id in S.kids){const k=S.kids[id];
     k.templates.forEach(tp=>{if(!tp.active||!occursOn(tp.rec,day))return;const oid=tp.id+':'+day;
@@ -76,7 +77,7 @@ const openPurchase=(k,wishId)=>k.purchases.find(p=>p.wishId===wishId&&(p.status=
 const save=()=>{S._t=Date.now();return Store.write(S)};
 let replacingState=false;
 async function replaceState(next){
-  if(replacingState)return false;replacingState=true;
+  if(replacingState||!Store.canWrite())return false;replacingState=true;
   try{const result=await Store.write(next);if(!result.ok)return false;S=next;applyNames();return true}finally{replacingState=false}
 }
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -278,6 +279,7 @@ let tabChanged=false,routeFocus=true;   // при входе на «Маршру
 const needHomeHint=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!S.hintHome;
 const homeHint=()=>needHomeHint()?'<div class="card"><b>Чтобы данные не пропали</b><p class="muted" style="margin:4px 0 10px">Нажмите «Поделиться» → «На экран Домой» и открывайте ЯмогУ! со значка.</p><button class="btn sm soft" data-act="hidehint">Понятно</button></div>':'';
 function render(){
+  $app.inert=!Store.canWrite();$app.setAttribute('aria-disabled',String(!Store.canWrite()));
   ensureOcc();applyNames();
   document.body.classList.toggle('onboarding',!S.onb.done);
   document.documentElement.classList.remove('app-starting');
@@ -411,7 +413,7 @@ function taskForm(pre){
 }
 
 document.addEventListener('click',async e=>{
-  if(replacingState)return;
+  if(replacingState||!Store.canWrite())return;
   const tb=e.target.closest('[data-tab]');
   if(tb){tab=tb.dataset.tab;tabChanged=true;routeFocus=true;if(tab!=='parent'){unlocked=false;introOpen=false}parentPage='hub';wishPage='main';return render()}
   const b=e.target.closest('[data-act]');if(!b)return;
@@ -474,10 +476,16 @@ document.addEventListener('click',async e=>{
   else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){const next=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});if(!await replaceState(next))return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true);unlocked=false;introOpen=false}else return}
   render();
 });
-document.addEventListener('input',e=>{if(replacingState)return;const t=e.target;
+document.addEventListener('input',e=>{if(replacingState||!Store.canWrite())return;const t=e.target;
   if(t.dataset&&t.dataset.free){const A=ansOf(t.dataset.free);A[t.dataset.free+TXT]=[t.value];A[t.dataset.free]=A[t.dataset.free]&&A[t.dataset.free][0]===NONE?[]:A[t.dataset.free]||[];save();
     const nb=document.querySelector('[data-act="i_next"]');if(nb)nb.disabled=!answered(qOf(t.dataset.free),A)}
   else if(t.dataset&&t.dataset.price!==undefined){intro().draft[Number(t.dataset.price)].price=parseInt(t.value)||0;save()}});
+// Передача запрещена, пока в окне может находиться несохранённый ввод.
+addEventListener('yamogu-before-transfer',e=>{
+  if(replacingState||document.querySelector('.modal')||$app.querySelector('input:not([type=file]):not([type=hidden]),textarea,select'))e.preventDefault();
+});
+addEventListener('yamogu-state-reloaded',()=>{if(!S)return;unlocked=false;introOpen=false;parentPage='hub';wishPage='main';S=load();render()});
+addEventListener('yamogu-editor-mode',()=>{if(S&&!EditorLease.active()){unlocked=false;introOpen=false;render()}});
 // Старт — только когда загружены все скрипты (иначе render() мог вызваться раньше, чем появились onboarding.js, cosmetics.js и др.)
 window.addEventListener('load',()=>Store.init().then(()=>{S=load();render();Startup.reveal()}).catch(()=>Startup.hide()));
 if('serviceWorker' in navigator){

@@ -5,10 +5,11 @@
 const Store=(()=>{
   const KEY='yamogu_v2',DB='yamogu',OS='kv',IDB_KEY='state';
   let db=null,idbState=null,lastJson='',queue=Promise.resolve({ok:true}),pending=0,lastStamp=0;
-  let lastResult={ok:true,localStorage:false,indexedDB:false},error=null;
+  let lastResult={ok:true,localStorage:false,indexedDB:false},error=null,readyToEdit=false;
+  const canWrite=()=>readyToEdit&&EditorLease.active();
   const parse=json=>{try{const s=JSON.parse(json);return s&&s.kids?s:null}catch{return null}};
   const clone=s=>s?JSON.parse(JSON.stringify(s)):null;
-  const status=()=>({pending,error,lastResult:{...lastResult}});
+  const status=()=>({pending,error,lastResult:{...lastResult},editing:{...EditorLease.state(),active:canWrite()}});
   const emit=()=>window.dispatchEvent(new CustomEvent('yamogu-storage',{detail:status()}));
   const openDb=()=>new Promise(resolve=>{
     let settled=false;const finish=value=>{if(settled){if(value)value.close();return}settled=true;clearTimeout(timer);resolve(value)};
@@ -31,6 +32,7 @@ const Store=(()=>{
     }catch{if(tx)try{tx.abort()}catch{}finish(false)}
   });
   async function persist(snapshot){
+    if(!EditorLease.active())return{ok:false,localStorage:false,indexedDB:false,code:'READ_ONLY'};
     const json=JSON.stringify(snapshot);
     if(json===lastJson&&lastResult.ok)return{...lastResult};
     let ls=false;
@@ -42,12 +44,21 @@ const Store=(()=>{
     if(ok)lastJson=json;
     return{ok,localStorage:ls,indexedDB:idb,code:ok?null:'STORAGE_UNAVAILABLE'};
   }
+  addEventListener('yamogu-editor-mode',()=>{if(!EditorLease.active())readyToEdit=false;emit()});
   return{
     async init(){
+      await EditorLease.init({canRelease:async()=>{
+        if(!readyToEdit||error||!window.dispatchEvent(new Event('yamogu-before-transfer',{cancelable:true})))return false;
+        // Замораживаем новые изменения до ожидания очереди: иначе новая запись
+        // могла бы попасть между проверкой pending и освобождением Web Lock.
+        readyToEdit=false;emit();await queue;
+        if(pending||error){readyToEdit=EditorLease.active();emit();return false}
+        return true;
+      }});
       db=await openDb();if(db)db.onversionchange=()=>{db.close();db=null};
       idbState=parse(await idbGet());
       try{Promise.resolve(navigator.storage?.persist?.()).catch(()=>{})}catch{}
-      const current=this.read();lastStamp=current?current._t||0:0;
+      const current=this.read();lastStamp=current?current._t||0:0;readyToEdit=EditorLease.active();emit();
     },
     read(){
       let local=null;try{local=parse(localStorage.getItem(KEY))}catch{}
@@ -55,6 +66,7 @@ const Store=(()=>{
       return clone(best); // вызывающий код не меняет подтверждённый снимок по ссылке
     },
     write(state){
+      if(!canWrite())return Promise.resolve({ok:false,localStorage:false,indexedDB:false,code:'READ_ONLY'});
       let snapshot;
       try{snapshot=clone(state);snapshot._t=lastStamp=Math.max(Date.now(),lastStamp+1)}catch{return Promise.resolve({ok:false,code:'INVALID_STATE'})}
       pending++;error=null;emit();
@@ -65,8 +77,15 @@ const Store=(()=>{
     },
     // Все принятые write уже в очереди; повторный flush не создаёт ещё одну запись.
     flush(){return queue},
-    status
+    status,canWrite,
+    async takeControl(){
+      if(canWrite())return true;if(!await EditorLease.takeControl())return false;
+      idbState=parse(await idbGet());const current=this.read();lastStamp=current?current._t||0:0;
+      readyToEdit=true;error=null;window.dispatchEvent(new Event('yamogu-state-reloaded'));emit();return true;
+    },
+    pause(){readyToEdit=false;emit();return EditorLease.releaseAfter(queue)}
   };
 })();
-addEventListener('pagehide',()=>Store.flush());
+addEventListener('pagehide',()=>Store.pause());
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)Store.flush()});
