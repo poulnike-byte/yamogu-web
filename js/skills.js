@@ -62,11 +62,11 @@ function reviewDialog(id){
   const sk=skillById(k,t.skill);let help=null;
   const m=parentModal(`<h3>Проверка задания</h3><div style="font-weight:800;margin-bottom:4px">${esc(t.title)}</div>${sk?`<div class="small">Навык: ${esc(sk.title)}</div>`:''}
     <div class="meta row" style="margin:8px 0">${rew(t)}</div><p class="ip"><b>Как ребёнок справился? Выберите один вариант.</b></p>
-    ${HELP.map(x=>`<button class="opt" data-help="${x[0]}">${x[1]}</button>`).join('')}
+    ${HELP.map(x=>`<button class="opt" aria-pressed="false" data-help="${x[0]}">${x[1]}</button>`).join('')}
     <button class="btn full green" id="rv-ok" disabled style="margin-top:8px">Подтвердить</button>
     <button class="btn full soft" id="rv-back" style="margin-top:8px">Вернуть</button><button class="btn full soft" id="rv-no" style="margin-top:8px">Закрыть</button>`);
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-help]');if(!b)return;help=b.dataset.help;
-    m.querySelectorAll('[data-help]').forEach(x=>x.classList.toggle('on',x===b));m.querySelector('#rv-ok').disabled=false});
+    m.querySelectorAll('[data-help]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b))});m.querySelector('#rv-ok').disabled=false});
   m.querySelector('#rv-ok').onclick=async()=>{if(!parentFormValid(m)||!help||m.dataset.busy)return;m.dataset.busy='1';m.querySelectorAll('button').forEach(b=>b.disabled=true);if(!approve(id,help)){m.remove();toast('Задание не подтверждено. Проверьте его состояние и награду.',true);render();return}const result=await Store.flush();m.remove();if(result.ok){toast('Награда выдана');playSound('ok');celebrate()}render()};
   m.querySelector('#rv-back').onclick=()=>{if(!parentFormValid(m))return;reject(id);m.remove();render()};
   m.querySelector('#rv-no').onclick=()=>m.remove();
@@ -75,7 +75,7 @@ function reviewDialog(id){
 function skillSelect(k,idAttr,withNone=true,noneLabel='Без навыка'){
   const have=new Set(activeSkills(k).map(s=>s.title.toLowerCase()));
   return`<select id="${idAttr}">${withNone?`<option value="">${noneLabel}</option>`:''}${activeSkills(k).map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('')}${[...new Set([...(S.interests||[]),...SKILL_PRESETS])].filter(p=>!have.has(p.toLowerCase())).map(p=>`<option value="+${esc(p)}">+ ${esc(p)}</option>`).join('')}<option value="+new">+ Новый навык…</option></select>
-   <input id="${idAttr}-new" placeholder="Название нового навыка" maxlength="60" style="display:none;margin-top:6px">`;
+   <input aria-label="Название нового навыка" id="${idAttr}-new" placeholder="Название нового навыка" maxlength="60" style="display:none;margin-top:6px">`;
 }
 function bindSkillSelect(m,idAttr){const sel=m.querySelector('#'+idAttr),inp=m.querySelector('#'+idAttr+'-new');sel.onchange=()=>{inp.style.display=sel.value==='+new'?'block':'none'}}
 // Значение выбора → id навыка (создавая новый при необходимости). Возвращает {id} или {err}
@@ -83,7 +83,7 @@ function resolveSkill(m,k,idAttr){
   const v=m.querySelector('#'+idAttr).value;if(!v)return{id:null};
   if(v[0]!=='+')return{id:v};
   const r=addSkill(k,v==='+new'?m.querySelector('#'+idAttr+'-new').value:v.slice(1));
-  return typeof r==='string'?{err:r}:{id:r.id};
+  return typeof r==='string'?{err:r,field:v==='+new'?idAttr+'-new':idAttr}:{id:r.id};
 }
 
 // Короткое мягкое конфетти при подтверждении задания (canvas-confetti, лицензия ISC). Один выстрел, без звука;

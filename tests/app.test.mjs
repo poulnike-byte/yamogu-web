@@ -2,29 +2,24 @@
 // Запуск: npm install && npm test. Каждая проверка идёт в чистом профиле браузера.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { startStaticServer } from './support/static-server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.webmanifest': 'application/json' };
 // Браузер для проверок: по умолчанию установленный Microsoft Edge (как раньше).
 // YAMOGU_BROWSER_PATH задаёт путь к другому Chromium-браузеру.
 const BROWSER = process.env.YAMOGU_BROWSER_PATH ? { executablePath: process.env.YAMOGU_BROWSER_PATH } : { channel: 'msedge' };
 let server, base;
 test.before(async () => {
-  server = http.createServer((q, r) => {
-    const f = path.join(root, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
-    if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; return r.end(); }
-    r.setHeader('content-type', TYPES[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f));
-  });
-  await new Promise(res => server.listen(0, res));
-  base = `http://127.0.0.1:${server.address().port}/`;
+  server=await startStaticServer({root});
+  base=server.origin+'/';
 });
-test.after(() => server.close());
+
+test.after(() => server?.close());
 
 // Чистый профиль; s.reopen() закрывает и снова открывает браузер с теми же данными (проверка сохранения)
 async function session(fn) {
@@ -62,7 +57,7 @@ test('PIN: задаётся, переживает перезапуск, неве
   await p.waitForSelector('text=Моя семья');
   await s.reopen(); p = s.page; await asKirill(p);
   await p.click('[data-tab=home]'); await p.click('[data-act=toparent]'); await p.fill('#pin', '1111'); await p.click('[data-act=unlock]');
-  await p.waitForSelector('.toast', { timeout: 1500 });   // «Неверный PIN» держится меньше 2 секунд
+  await p.waitForSelector('.form-error');   // Ошибка остаётся возле PIN до исправления ввода.
   assert.ok(!await p.isVisible('text=Моя семья'));
   await p.fill('#pin', '2468'); await p.click('[data-act=unlock]'); await exitIntro(p);
   await p.waitForSelector('text=Моя семья');
@@ -728,3 +723,135 @@ test('Запуск: скрытие во время загрузки родите
   release();await p.waitForFunction(()=>S&&S.onb);await p.waitForSelector('[data-act=ob_next]');assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
+// Legacy accessibility scenarios use the same isolated synthetic Edge profiles as the product checks.
+test('Доступность: знакомство сохраняет фокус, подписи и выбранные навыки', async () => session(async ({page:p}) => {
+  await p.locator('[data-act=ob_next]').press('Enter');
+  assert.equal(await p.getByRole('textbox',{name:'Как тебя зовут?',exact:true}).count(),1);
+  assert.match(await p.evaluate(()=>document.activeElement.textContent),/Давай познакомимся/);
+  await p.getByLabel('Как тебя зовут?',{exact:true}).fill('Саша (тест)');
+  await p.locator('[data-act=ob_age][data-id="11"]').press('Space');
+  assert.equal(await p.locator('[data-act=ob_age][data-id="11"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.id),'11');
+  assert.equal(await p.locator('#ob-name').inputValue(),'Саша (тест)');
+  await p.locator('[data-act=ob_next]').press('Enter');
+  for(const name of ['Собирать портфель','Планировать день','Управлять деньгами']){
+    await p.getByRole('button',{name,exact:true}).press('Space');
+    assert.equal(await p.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true');
+    assert.equal(await p.evaluate(()=>document.activeElement.dataset.id),name);
+  }
+  assert.equal(await p.locator('[data-act=ob_skill][aria-pressed=true]').count(),3);
+  assert.equal(await p.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle),'solid');
+  await p.locator('[data-act=ob_next]').press('Enter');
+  assert.equal(await p.evaluate(()=>S.kids.kirill.name),'Саша (тест)');
+}));
+
+test('Доступность: ошибка PIN остаётся у подписанного поля до исправления', async () => session(async ({page:p}) => {
+  await p.locator('[data-act=ob_parent]').press('Enter');
+  await p.getByLabel('Родительский PIN (4–6 цифр)',{exact:true}).fill('1');
+  await p.locator('[data-act=newpin]').press('Enter');
+  await p.waitForSelector('#pin[aria-invalid=true]');
+  const id=await p.locator('#pin').getAttribute('aria-describedby');
+  assert.equal(await p.locator('#'+id).getAttribute('role'),'alert');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'pin');
+  await p.waitForTimeout(2100);
+  assert.equal(await p.locator('#'+id).isVisible(),true);
+  await p.locator('#pin').fill('2468');
+  assert.equal(await p.locator('.form-error').count(),0);
+  assert.equal(await p.locator('#pin').getAttribute('aria-invalid'),null);
+  await p.locator('[data-act=newpin]').press('Enter');await exitIntro(p);
+  assert.equal(await p.evaluate(()=>ParentAccess.active()),true);
+}));
+
+test('Доступность: плитки, окно цели, круг Tab, Escape и возврат фокуса', async () => session(async ({page:p}) => {
+  await asKirill(p);await toParent(p,'2468');
+  await p.locator('[data-act=pp][data-id=goals]').press('Enter');
+  assert.equal(await p.locator('[data-act=addgoal]').count(),1);
+  await p.locator('[data-act=pp][data-id=hub]').press('Enter');
+  await p.locator('[data-act=pp][data-id=goals]').press('Space');
+  await p.locator('[data-act=addgoal]').press('Enter');
+  const dialog=p.getByRole('dialog',{name:'Цель на неделю: Кирилл',exact:true});
+  assert.equal(await dialog.count(),1);
+  assert.equal(await p.evaluate(()=>document.activeElement.id),await dialog.getAttribute('aria-labelledby'));
+  await p.keyboard.press('Shift+Tab');
+  assert.equal(await p.evaluate(()=>document.activeElement.textContent),'Закрыть окно');
+  await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.dataset.tpl),'0');
+  await p.keyboard.press('Shift+Tab');assert.equal(await p.evaluate(()=>document.activeElement.textContent),'Закрыть окно');
+  await p.keyboard.press('Escape');assert.equal(await p.getByRole('dialog').count(),0);
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.act),'addgoal');
+  await p.keyboard.press('Enter');
+  await p.getByLabel('Название',{exact:true}).fill('Моя неделя');
+  await p.getByLabel('Сколько подтверждённых заданий в неделю (1–7)',{exact:true}).fill('9');
+  await p.locator('#g-ok').press('Enter');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'g-n');
+  assert.equal(await p.locator('#g-n').getAttribute('aria-invalid'),'true');
+  assert.equal(await p.evaluate(()=>K().goals.length),0);
+  await p.locator('#g-n').fill('3');await p.locator('#g-ok').press('Enter');
+  assert.equal(await p.getByRole('dialog').count(),0);
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.act),'addgoal');
+  assert.equal(await p.evaluate(()=>K().goals[0].target),3);
+}));
+
+test('Доступность: каталог, новая форма, навык и постоянная ошибка желания', async () => session(async ({page:p}) => {
+  await asKirill(p);await toParent(p,'2468','tasks');
+  await p.locator('[data-act=catalog]').press('Enter');
+  await p.locator('[data-pick="0"]').press('Enter');
+  assert.match(await p.evaluate(()=>document.activeElement.textContent),/Новое задание/);
+  await p.getByLabel('Навык',{exact:true}).selectOption('+new');
+  await p.getByLabel('Название нового навыка',{exact:true}).fill('а');
+  await p.locator('#f-ok').press('Enter');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'f-s-new');
+  await p.getByLabel('Название нового навыка',{exact:true}).fill('Самостоятельные сборы');
+  await p.locator('#f-ok').press('Enter');
+  assert.equal(await p.evaluate(()=>K().skills[0].title),'Самостоятельные сборы');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.act),'catalog');
+  await p.locator('[data-act=pp][data-id=hub]').press('Enter');
+  await p.locator('[data-act=pp][data-id=wishes]').press('Space');
+  await p.locator('[data-act=addwish]').press('Enter');await p.locator('[data-pick=own]').press('Enter');
+  await p.getByLabel('Название',{exact:true}).fill('Поход в парк');await p.locator('#w-p').fill('0');
+  await p.locator('#w-ok').press('Enter');assert.equal(await p.evaluate(()=>document.activeElement.id),'w-p');
+  assert.equal(await p.locator('#w-p').getAttribute('aria-invalid'),'true');
+  await p.keyboard.press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.dataset.act),'addwish');
+  await p.evaluate(()=>{introOpen=true;S.intro.step=TABLE;S.intro.wk='kirill';S.intro.draft=[];render()});
+  await p.getByLabel('Своё желание',{exact:true}).fill('а');
+  await p.getByRole('button',{name:'Добавить своё желание',exact:true}).press('Enter');
+  assert.equal(await p.locator('#addw').getAttribute('aria-invalid'),'true');
+  assert.equal(await p.locator('.form-error').isVisible(),true);
+  await p.getByLabel('Своё желание',{exact:true}).fill('Своё тестовое желание');
+  await p.getByRole('button',{name:'Добавить своё желание',exact:true}).press('Enter');
+  assert.equal(await p.evaluate(()=>S.intro.draft.length),1);
+
+}));
+
+test('Доступность: выход закрывает окно и не оживляет старую родительскую форму', async () => session(async ({page:p}) => {
+  await asKirill(p);await toParent(p,'2468','goals');await p.click('[data-act=addgoal]');
+  await p.fill('#g-t','Не сохранять');
+  await p.evaluate(()=>{window.oldGoalSubmit=document.getElementById('g-ok').onclick;closeParent()});
+  assert.equal(await p.getByRole('dialog').count(),0);
+  assert.match(await p.evaluate(()=>document.activeElement.textContent),/Кабинет родителя/);
+  await p.fill('#pin','2468');await p.click('[data-act=unlock]');await exitIntro(p);
+  await p.evaluate(()=>window.oldGoalSubmit());
+  assert.equal(await p.evaluate(()=>K().goals.length),0);
+  assert.equal(await p.evaluate(()=>document.getElementById('app').inert),false);
+}));
+
+test('Доступность: узел SVG, сообщения и ожидание записи награды', async () => session(async ({page:p}) => {
+  await asKirill(p);await toParent(p,'2468');
+  await p.evaluate(()=>{K().tasks.push({id:'keyboard-task',title:'Тест: собрать портфель',desc:'Положить тетрадь',coins:10,xp:10,status:'AVAILABLE',date:dayStr()});save()});
+  await kidMode(p);await p.click('[data-tab=route]');
+  await p.locator('.rnode[data-id=keyboard-task]').press('Space');
+  assert.equal(await p.getByRole('dialog',{name:'Тест: собрать портфель',exact:true}).count(),1);
+  await p.locator('#rt-ok').press('Space');
+  assert.equal(await p.evaluate(()=>K().tasks.find(t=>t.id==='keyboard-task').status),'WAITING_APPROVAL');
+  await p.waitForFunction(()=>document.querySelector('body > [data-announcer]')?.textContent==='Отправлено родителю');
+  await p.waitForTimeout(1900);assert.equal(await p.locator('body > [data-announcer]').textContent(),'Отправлено родителю');
+  await toParent(p,'2468','review');await p.locator('[data-act=review][data-id=keyboard-task]').press('Enter');
+  await p.locator('[data-help=INDEPENDENT]').press('Space');
+  assert.equal(await p.locator('[data-help=INDEPENDENT]').getAttribute('aria-pressed'),'true');
+  await p.evaluate(()=>{const flush=Store.flush;Store.flush=()=>new Promise(resolve=>{window.finishA11yWrite=async()=>{Store.flush=flush;resolve(await flush())}})});
+  await p.locator('#rv-ok').press('Enter');await p.keyboard.press('Escape');
+  assert.equal(await p.getByRole('dialog').count(),1,'Escape cannot interrupt an in-flight write');
+  await p.evaluate(()=>window.finishA11yWrite());await p.waitForSelector('.modal',{state:'detached'});
+  assert.equal(await p.evaluate(()=>K().coins),10);
+  assert.equal(await p.evaluate(()=>K().log.length),1);
+  assert.equal(await p.evaluate(()=>document.activeElement.getAttribute('role')),'heading');
+}));

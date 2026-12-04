@@ -212,13 +212,13 @@ function introView(){
     `<h3 style="margin:12px 0 6px">Три правила благодарности</h3>`+
     [['Замечайте усилие.','«Ты сам собрал портфель», а не просто «ты молодец».'],['Подарок — это «спасибо», а не торг.','Не говорите «если не сделаешь, не получишь». Ничего не отнимаем.'],['Договаривайтесь вместе.','Пусть ребёнок сам выбирает, за что копить. Тогда цель его, а не ваша.']].map((x,i)=>`<div class="card"><b>${i+1}. ${x[0]}</b><div class="small">${x[1]}</div></div>`).join('')}
   else if(st===WISH_INTRO){body=title('Желания вашего ребёнка')+p('Вы знаете своего ребёнка лучше всех. Ответьте на несколько вопросов: мы предложим желания, а вы решите, что оставить.')+p('Лучше всего задавать эти вопросы самому ребёнку: что бы он выбрал? Не торопитесь. Если не знаете, выберите «Пока не знаю».','muted')+
-    `<h3 style="margin:12px 0 6px">Для кого заполняем?</h3><div class="kids">${KIDS.map(k=>`<button class="kid ${I.wk===k.id?'on':''}" data-act="i_wk" data-id="${k.id}"><img src="${k.img}" alt="">${esc(k.name)}</button>`).join('')}</div>`;next=!!I.wk}
+    `<h3 style="margin:12px 0 6px">Для кого заполняем?</h3><div class="kids">${KIDS.map(k=>`<button class="kid ${I.wk===k.id?'on':''}" aria-pressed="${I.wk===k.id}" data-act="i_wk" data-id="${k.id}"><img src="${k.img}" alt="">${esc(k.name)}</button>`).join('')}</div>`;next=!!I.wk}
   else if(st>=WISH_FIRST&&st<TABLE){const q=wishQ(st-WISH_FIRST),A=I.wish[I.wk]=I.wish[I.wk]||{};body=qView(q,A,`Желания: ${kidName()} · вопрос ${st-WISH_FIRST+1} из 10`);next=answered(q,A);if(st===TABLE-1)nextLbl='Собрать таблицу'}
   else if(st===TABLE){const D=I.draft||[],n=D.filter(r=>r.on).length;
     body=title('Таблица желаний: '+kidName(),22)+p(`Мы предложили желания по вашим ответам. Оставьте нужные, поменяйте цену, добавьте своё. Ориентир: около ${DAILY} монет в день.`,'muted')+
-    D.map((r,i)=>`<div class="card ${r.on?'':'off'}"><div class="row" style="align-items:center;flex-wrap:nowrap"><button class="chk ${r.on?'on':''}" data-act="i_row" data-id="${i}" aria-label="Оставить">${r.on?'✓':''}</button><div style="flex:1"><b>${esc(r.title)}</b><div class="small">${esc(r.source)}${r.tag?' · '+esc(r.tag):''}</div></div></div>
-      <div class="row" style="align-items:center;margin-top:8px"><input class="price" type="number" inputmode="numeric" data-price="${i}" value="${r.price}"><span class="small">монет · копить ~${days(r.price)} дн.</span></div></div>`).join('')+
-    `<div class="row" style="flex-wrap:nowrap"><input id="addw" placeholder="Своё желание" maxlength="60" style="margin:0"><button class="btn sm soft" data-act="i_addwish">+</button></div><p class="ip muted" style="margin-top:12px">Подарки — это ваше обещание ребёнку. Если вы не выдали подарок за 7 дней, мы напомним.</p>`;
+    D.map((r,i)=>`<div class="card ${r.on?'':'off'}"><div class="row" style="align-items:center;flex-wrap:nowrap"><button class="chk ${r.on?'on':''}" aria-pressed="${r.on}" data-act="i_row" data-id="${i}" aria-label="Оставить">${r.on?'✓':''}</button><div style="flex:1"><b>${esc(r.title)}</b><div class="small">${esc(r.source)}${r.tag?' · '+esc(r.tag):''}</div></div></div>
+      <div class="row" style="align-items:center;margin-top:8px"><input aria-label="Цена: ${esc(r.title)}" class="price" type="number" inputmode="numeric" data-price="${i}" value="${r.price}"><span class="small">монет · копить ~${days(r.price)} дн.</span></div></div>`).join('')+
+    `<div class="row" style="flex-wrap:nowrap"><input id="addw" aria-label="Своё желание" placeholder="Своё желание" maxlength="60" style="margin:0"><button class="btn sm soft" data-act="i_addwish" aria-label="Добавить своё желание">+</button></div><p class="ip muted" style="margin-top:12px">Подарки — это ваше обещание ребёнку. Если вы не выдали подарок за 7 дней, мы напомним.</p>`;
     nextLbl=n?`Сохранить в магазин (${n})`:'Выберите хотя бы одно желание';next=n>0}
   else if(st===FIN){const k=S.kids[I.wk];body=title('Знакомство завершено',24)+p(`Желания, которые увидит ${kidName()} во вкладке «Награды»:`)+(k.wishes.map(w=>`<div class="card"><b>${esc(w.title)}</b><div class="small">${I.coin} ${w.price}</div></div>`).join(''))+
     p('Монеты придут за подтверждённые вами дела. Нажав «Хочу!», ребёнок попросит подарок, а выдаёте его вы.','muted')+`<div class="row"><button class="btn sm soft" data-act="i_another">Заполнить для другого ребёнка</button></div>`;nextLbl='Готово'}
@@ -230,9 +230,9 @@ function qView(q,A,head){
   let h=`<div class="small" style="font-weight:800">${esc(head)}</div><h2 style="font-size:21px;margin:6px 0 8px">${esc(q.t)}</h2>`;
   if(q.hint)h+=`<p class="ip muted">${esc(q.hint)}</p>`;
   if(q.ask)h+=`<div class="card c3 small"><b>${esc(q.ask)}</b></div>`;
-  if(q.free)h+=`<input id="free" data-free="${q.id}" maxlength="60" placeholder="Например: собака, велосипед, поездка к бабушке" value="${esc((A[q.id+TXT]||[''])[0])}">`;
-  h+=q.o.map((o,i)=>`<button class="opt ${sel.includes(String(i))?'on':''}" data-act="i_opt" data-q="${q.id}" data-id="${i}">${esc(o)}</button>`).join('');
-  h+=`<button class="opt none ${none?'on':''}" data-act="i_none" data-q="${q.id}">${esc(q.none||'Не хочу отвечать')}</button>`;
+  if(q.free)h+=`<input id="free" aria-label="Свой ответ" data-free="${q.id}" maxlength="60" placeholder="Например: собака, велосипед, поездка к бабушке" value="${esc((A[q.id+TXT]||[''])[0])}">`;
+  h+=q.o.map((o,i)=>`<button class="opt ${sel.includes(String(i))?'on':''}" aria-pressed="${sel.includes(String(i))}" data-act="i_opt" data-q="${q.id}" data-id="${i}">${esc(o)}</button>`).join('');
+  h+=`<button class="opt none ${none?'on':''}" aria-pressed="${none}" data-act="i_none" data-q="${q.id}">${esc(q.none||'Не хочу отвечать')}</button>`;
   if(at)h+=`<div class="card c2 small"><b>${esc(at)}</b></div>`;
   return h;
 }
@@ -248,7 +248,7 @@ function introAct(act,b){
   else if(act==='i_addstarter'){const r=familyResult(I.family),k=S.kids[id];if(!k.tasks.some(t=>t.title===r.task&&t.status!=='COMPLETED'))k.tasks.push({id:uid(),title:r.task,desc:'Готово, когда: '+r.ready+'.',coins:10,xp:10,status:'AVAILABLE'});toast('Задание добавлено: '+KIDS.find(x=>x.id===id).name)}
   else if(act==='i_row'){I.draft[Number(id)].on=!I.draft[Number(id)].on}
   else if(act==='i_addwish'){const t=(document.getElementById('addw').value||'').trim();
-    if(t.length<2||t.length>60)return toast('Название от 2 до 60 символов');if(I.draft.length>=MAXW)return toast('На старте не больше '+MAXW+' желаний');
+    if(t.length<2||t.length>60)return LegacyA11y.error($app,['addw'],'Название от 2 до 60 символов');if(I.draft.length>=MAXW)return toast('На старте не больше '+MAXW+' желаний');
     I.draft.push({title:t,price:500,source:'добавлено вами',tag:'цену назначаете вы',on:true})}
   else if(act==='i_another'){I.step=WISH_INTRO;I.wk=KIDS.find(k=>k.id!==I.wk).id;I.draft=null}
   else if(act==='i_exit'){introOpen=false}
@@ -267,17 +267,17 @@ let introOpen=false;
 let tab=(/#tab=(home|goals|route|progress|wishes|parent)/.exec(location.hash)||[])[1]||'route';   // вкладки: home, goals, route, progress, wishes (+ parent: вход с «Главной»)
 const $app=document.getElementById('app');
 function toast(m,immediate=false){
-  const show=()=>{const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)};
+  const show=()=>{const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);LegacyA11y.announce(m);setTimeout(()=>e.remove(),1800)};
   if(!immediate&&Store.status().pending){Store.flush().then(r=>{if(r.ok)show()});return}show();
 }
-function modal(html){const m=document.createElement('div');m.className='modal';m.innerHTML='<div class="sheet">'+html+'</div>';
-  m.addEventListener('click',e=>{if(e.target===m&&!m.dataset.busy)m.remove()});document.body.appendChild(m);return m}
+function modal(html){return LegacyA11y.dialog(html)}
 const rew=t=>`<span>${I.star} ${t.xp} XP</span><span>${I.coin} ${t.coins}</span>`;
 
 let tabChanged=false,routeFocus=true;   // при входе на «Маршрут» центрировать экран на текущем узле (как в Android)
 const needHomeHint=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!S.hintHome;
 const homeHint=()=>needHomeHint()?'<div class="card"><b>Чтобы данные не пропали</b><p class="muted" style="margin:4px 0 10px">Нажмите «Поделиться» → «На экран Домой» и открывайте ЯмогУ! со значка.</p><button class="btn sm soft" data-act="hidehint">Понятно</button></div>':'';
 function render(){
+  const focus=LegacyA11y.remember();try{
   $app.inert=!Store.canWrite();$app.setAttribute('aria-disabled',String(!Store.canWrite()));
   ensureOcc();applyNames();
   document.body.classList.toggle('onboarding',!S.onb.done);
@@ -295,6 +295,7 @@ function render(){
   if(typeof syncValley==='function')syncValley();
   if(tabChanged)window.scrollTo(0,0);
   tabChanged=false;
+  }finally{LegacyA11y.afterRender(focus)}
 }
 
 // Родительская навигация (только в открытом кабинете): Семья / Задания / Прогресс / Настройки. Выход в детский режим — «Выйти из кабинета» на главной кабинета.
@@ -342,19 +343,19 @@ function goalForm(pre){
   if(!ParentAccess.require())return;
   const k=K(),m=parentModal(`<h3>Цель на неделю: ${esc(kinfo().name)}</h3>
    <div class="row" style="margin-bottom:10px">${GOAL_TEMPLATES.map((t,i)=>`<button class="btn sm soft" data-tpl="${i}">${esc(t.title)}</button>`).join('')}</div>
-   <label>Название</label><input id="g-t" maxlength="60" value="${esc(pre.title||'')}"><label>Навык (какие задания считаются)</label>${skillSelect(k,'g-s',true,'Любые задания')}
-   <label>Сколько подтверждённых заданий в неделю (1–7)</label><input id="g-n" type="number" inputmode="numeric" value="${pre.target||5}">
+   <label for="g-t">Название</label><input id="g-t" maxlength="60" value="${esc(pre.title||'')}"><label for="g-s">Навык (какие задания считаются)</label>${skillSelect(k,'g-s',true,'Любые задания')}
+   <label for="g-n">Сколько подтверждённых заданий в неделю (1–7)</label><input id="g-n" type="number" inputmode="numeric" value="${pre.target||5}">
    <button class="btn full" id="g-ok">Поставить цель</button>`);
   bindSkillSelect(m,'g-s');
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-tpl]');if(b){const t=GOAL_TEMPLATES[+b.dataset.tpl];m.querySelector('#g-t').value=t.title;m.querySelector('#g-n').value=t.target}});
   m.querySelector('#g-ok').onclick=()=>{
     if(!parentFormValid(m))return;
     const title=m.querySelector('#g-t').value.trim(),n=parseInt(m.querySelector('#g-n').value)||0,act=k.goals.filter(g=>g.status==='ACTIVE');
-    if(title.length<3||title.length>60)return toast('Название от 3 до 60 символов');
-    if(n<1||n>7)return toast('Цель: от 1 до 7 в неделю');
-    if(act.length>=10)return toast('Не больше 10 активных целей');
-    if(act.some(g=>g.title.toLowerCase()===title.toLowerCase()))return toast('Такая цель уже есть');
-    const sk=resolveSkill(m,k,'g-s');if(sk.err)return toast(sk.err);
+    if(title.length<3||title.length>60)return LegacyA11y.error(m,['g-t'],'Название от 3 до 60 символов');
+    if(n<1||n>7)return LegacyA11y.error(m,['g-n'],'Цель: от 1 до 7 в неделю');
+    if(act.length>=10)return LegacyA11y.error(m,[],'Не больше 10 активных целей');
+    if(act.some(g=>g.title.toLowerCase()===title.toLowerCase()))return LegacyA11y.error(m,['g-t'],'Такая цель уже есть');
+    const sk=resolveSkill(m,k,'g-s');if(sk.err)return LegacyA11y.error(m,[sk.field],sk.err);
     k.goals.push({id:uid(),title,target:n,skill:sk.id,status:'ACTIVE',created:dayStr()});save();m.remove();render()};
 }
 
@@ -395,18 +396,18 @@ function viewProgress(){
 
 function taskForm(pre){
   if(!ParentAccess.require())return;
-  const m=parentModal(`<h3>Новое задание для ${esc(kinfo().name)}</h3><label>Название</label><input id="f-t" value="${esc(pre.t||'')}">
-   <label>Описание / шаги</label><textarea id="f-d" rows="3">${esc(pre.d||'')}</textarea>
-   <div class="grid"><div><label>Монеты</label><input id="f-c" type="number" inputmode="numeric" value="${pre.c??10}"></div>
-   <div><label>XP</label><input id="f-x" type="number" inputmode="numeric" value="${pre.x??10}"></div></div>
-   <label>Навык</label>${skillSelect(K(),'f-s')}
-   <label>Когда</label><select id="f-r"><option value="">Один раз, сегодня</option><option value="daily">Каждый день</option><option value="weekdays">По будням (пн–пт)</option></select>
+  const m=parentModal(`<h3>Новое задание для ${esc(kinfo().name)}</h3><label for="f-t">Название</label><input id="f-t" value="${esc(pre.t||'')}">
+   <label for="f-d">Описание / шаги</label><textarea id="f-d" rows="3">${esc(pre.d||'')}</textarea>
+   <div class="grid"><div><label for="f-c">Монеты</label><input id="f-c" type="number" inputmode="numeric" value="${pre.c??10}"></div>
+   <div><label for="f-x">XP</label><input id="f-x" type="number" inputmode="numeric" value="${pre.x??10}"></div></div>
+   <label for="f-s">Навык</label>${skillSelect(K(),'f-s')}
+   <label for="f-r">Когда</label><select id="f-r"><option value="">Один раз, сегодня</option><option value="daily">Каждый день</option><option value="weekdays">По будням (пн–пт)</option></select>
    <button class="btn full" id="f-ok">Добавить</button>`);
   bindSkillSelect(m,'f-s');
   m.querySelector('#f-ok').onclick=()=>{
     if(!parentFormValid(m))return;
-    const t=m.querySelector('#f-t').value.trim();if(!t)return toast('Нужно название');
-    const sk=resolveSkill(m,K(),'f-s');if(sk.err)return toast(sk.err);
+    const t=m.querySelector('#f-t').value.trim();if(!t)return LegacyA11y.error(m,['f-t'],'Нужно название');
+    const sk=resolveSkill(m,K(),'f-s');if(sk.err)return LegacyA11y.error(m,[sk.field],sk.err);
     const n=(id)=>Math.min(10000,Math.max(0,parseInt(m.querySelector(id).value)||0));
     const d=m.querySelector('#f-d').value.trim(),rec=m.querySelector('#f-r').value;
     if(rec){K().templates.push({id:uid(),title:t,desc:d,skill:sk.id,coins:n('#f-c'),xp:n('#f-x'),rec,active:true});ensureOcc()}   // задание на сегодня появится само, если сегодня подходит по расписанию
@@ -437,9 +438,9 @@ document.addEventListener('click',async e=>{
   else if(act==='hidewish'){const w=K().wishes.find(x=>x.id===id);if(w)setWishHidden(K(),id,!w.hidden)}
   else if(act.startsWith('ob_')){onboardAct(act,b)}
   else if(act==='i_open'){introOpen=true}
-  else if(act.startsWith('i_')){introAct(act,b)}
-  else if(act==='newpin'){if(S.pin)return toast('PIN уже задан. Войдите с действующим PIN');const result=await ParentAccess.writePin(pinVal());if(!result.ok&&!result.volatile)return toast(result.message,true);if(!ParentAccess.active())return;parentPage='hub';introOpen=!S.intro.done;if(result.message)toast(result.message,true)}
-  else if(act==='unlock'){const result=await ParentAccess.enter(pinVal());if(!result.ok)return toast(result.message,true);parentPage='hub';introOpen=!S.intro.done}
+  else if(act.startsWith('i_')){if(introAct(act,b)===false)return}
+  else if(act==='newpin'){if(S.pin)return toast('PIN уже задан. Войдите с действующим PIN');const result=await ParentAccess.writePin(pinVal());if(!result.ok&&!result.volatile)return LegacyA11y.error($app,['pin'],result.message);if(!ParentAccess.active())return;parentPage='hub';introOpen=!S.intro.done;if(result.message)toast(result.message,true)}
+  else if(act==='unlock'){const result=await ParentAccess.enter(pinVal());if(!result.ok)return LegacyA11y.error($app,['pin'],result.message);parentPage='hub';introOpen=!S.intro.done}
   else if(act==='range'){reportRange=id==='4w'?'4w':'week'}
   else if(act==='review'){return reviewDialog(id)}
   else if(act==='stage'){moveStage(K(),id,Number(b.dataset.dir))}
@@ -470,10 +471,10 @@ document.addEventListener('click',async e=>{
   }
   else if(act==='addwish'){return wishPicker()}
   else if(act==='forgot'){
-    const m=modal('<h3>Забыли PIN?</h3><p class="ip">PIN нельзя восстановить. Чтобы задать новый, придётся <b>удалить все данные на этом устройстве</b>: задания, монеты, желания, ответы знакомства и сам PIN. Это нельзя отменить.</p><label>Для подтверждения напишите слово УДАЛИТЬ</label><input id="fg-w" autocomplete="off" autocapitalize="characters"><button class="btn full red" id="fg-ok">Удалить всё и задать новый PIN</button><button class="btn full soft" id="fg-no" style="margin-top:8px">Отмена</button>');
+    const m=modal('<h3>Забыли PIN?</h3><p class="ip">PIN нельзя восстановить. Чтобы задать новый, придётся <b>удалить все данные на этом устройстве</b>: задания, монеты, желания, ответы знакомства и сам PIN. Это нельзя отменить.</p><label for="fg-w">Для подтверждения напишите слово УДАЛИТЬ</label><input id="fg-w" autocomplete="off" autocapitalize="characters"><button class="btn full red" id="fg-ok">Удалить всё и задать новый PIN</button><button class="btn full soft" id="fg-no" style="margin-top:8px">Отмена</button>');
     m.dataset.parentRecovery='1';
     m.querySelector('#fg-no').onclick=()=>m.remove();
-    m.querySelector('#fg-ok').onclick=async()=>{ if(!m.isConnected||m.dataset.busy||tab!=='parent')return;if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
+    m.querySelector('#fg-ok').onclick=async()=>{ if(!m.isConnected||m.dataset.busy||tab!=='parent')return;if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return LegacyA11y.error(m,['fg-w'],'Напишите слово УДАЛИТЬ');
       const word=m.querySelector('#fg-w').value;
       m.dataset.busy='1';const ok=await ParentAccess.erase(word);delete m.dataset.busy;if(!ok)return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true); ParentAccess.lock(); introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
     return;
