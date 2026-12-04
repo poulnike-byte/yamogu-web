@@ -42,13 +42,15 @@ function decoOwns(k,it){
 function decoWorn(k,slot){const it=decoById(k.deco.worn[slot]);return it&&it.slot===slot&&decoOwns(k,it)?it:decoDefault(slot)}
 const decoLook=k=>({flag:decoImg(decoWorn(k,'FLAG').id),trail:decoImg(decoWorn(k,'TRAIL').id),trees:decoImg(decoWorn(k,'TREES').id),ring:decoImg(decoWorn(k,'RING').id)});
 function buyDeco(k,id,now=Date.now()){
+  if(replacingState||!Store.canWrite())return'READ_ONLY';
   const it=decoById(id);if(!it)return'NOT_FOUND';if(typeof it.way!=='number')return'NOT_FOR_SALE';
   if(S.shopOff)return'SHOP_OFF';if(decoOwns(k,it))return'ALREADY_OWNED';if(avail(k)<it.way)return'NOT_ENOUGH';
   k.deco.bought.push({id,price:it.way,at:now});save();return'OK';
 }
-function equipDeco(k,id){const it=decoById(id);if(!it||!decoOwns(k,it))return false;k.deco.worn[it.slot]=id;save();return true}
+function equipDeco(k,id){if(replacingState||!Store.canWrite())return false;const it=decoById(id);if(!it||!decoOwns(k,it))return false;k.deco.worn[it.slot]=id;save();return true}
 // Возврат делает родитель: монеты возвращаются полностью, только в течение суток; надетое снимается
 function refundDeco(k,id,now=Date.now()){
+  if(!ParentAccess.require())return false;
   const b=k.deco.bought.find(x=>x.id===id);if(!b||now-b.at>REFUND_MS)return false;
   const it=decoById(id);if(it&&k.deco.worn[it.slot]===id)delete k.deco.worn[it.slot];
   k.deco.bought=k.deco.bought.filter(x=>x.id!==id);save();return true;

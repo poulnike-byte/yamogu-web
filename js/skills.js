@@ -14,6 +14,7 @@ const activeSkills=k=>k.skills.filter(s=>s.status==='ACTIVE');
 const daysBetween=(a,b)=>Math.round((Date.UTC(...b.split('-').map((x,i)=>i===1?x-1:+x))-Date.UTC(...a.split('-').map((x,i)=>i===1?x-1:+x)))/864e5);
 // Создаёт навык ребёнку (название 3–60, без повторов); возвращает навык или текст ошибки
 function addSkill(k,title){
+  if(!ParentAccess.require())return'Нужен вход родителя';
   title=(title||'').trim();
   if(title.length<3||title.length>60)return'Название навыка: от 3 до 60 символов';
   if(k.skills.some(s=>s.status==='ACTIVE'&&s.title.toLowerCase()===title.toLowerCase()))return'Такой навык уже есть';
@@ -21,6 +22,7 @@ function addSkill(k,title){
 }
 // Ступень строго по порядку: вперёд на 1 или назад на 1
 function moveStage(k,id,dir){
+  if(!ParentAccess.require())return false;
   const s=skillById(k,id);if(!s)return;const i=STAGES.indexOf(s.stage)+dir;
   if(i<0||i>=STAGES.length)return;s.stage=STAGES[i];s.since=dayStr();save();
 }
@@ -55,17 +57,18 @@ function parentSkillsBlock(k){
 }
 // «Как ребёнок справился?» — обязательный выбор перед подтверждением; награду платит approve() ровно один раз
 function reviewDialog(id){
+  if(!ParentAccess.require())return;
   const k=K(),t=k.tasks.find(x=>x.id===id&&x.status==='WAITING_APPROVAL');if(!t)return;
   const sk=skillById(k,t.skill);let help=null;
-  const m=modal(`<h3>Проверка задания</h3><div style="font-weight:800;margin-bottom:4px">${esc(t.title)}</div>${sk?`<div class="small">Навык: ${esc(sk.title)}</div>`:''}
+  const m=parentModal(`<h3>Проверка задания</h3><div style="font-weight:800;margin-bottom:4px">${esc(t.title)}</div>${sk?`<div class="small">Навык: ${esc(sk.title)}</div>`:''}
     <div class="meta row" style="margin:8px 0">${rew(t)}</div><p class="ip"><b>Как ребёнок справился? Выберите один вариант.</b></p>
     ${HELP.map(x=>`<button class="opt" data-help="${x[0]}">${x[1]}</button>`).join('')}
     <button class="btn full green" id="rv-ok" disabled style="margin-top:8px">Подтвердить</button>
     <button class="btn full soft" id="rv-back" style="margin-top:8px">Вернуть</button><button class="btn full soft" id="rv-no" style="margin-top:8px">Закрыть</button>`);
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-help]');if(!b)return;help=b.dataset.help;
     m.querySelectorAll('[data-help]').forEach(x=>x.classList.toggle('on',x===b));m.querySelector('#rv-ok').disabled=false});
-  m.querySelector('#rv-ok').onclick=async()=>{if(!help||m.dataset.busy)return;m.dataset.busy='1';m.querySelectorAll('button').forEach(b=>b.disabled=true);if(!approve(id,help)){m.remove();toast('Задание не подтверждено. Проверьте его состояние и награду.',true);render();return}const result=await Store.flush();m.remove();if(result.ok){toast('Награда выдана');playSound('ok');celebrate()}render()};
-  m.querySelector('#rv-back').onclick=()=>{reject(id);m.remove();render()};
+  m.querySelector('#rv-ok').onclick=async()=>{if(!parentFormValid(m)||!help||m.dataset.busy)return;m.dataset.busy='1';m.querySelectorAll('button').forEach(b=>b.disabled=true);if(!approve(id,help)){m.remove();toast('Задание не подтверждено. Проверьте его состояние и награду.',true);render();return}const result=await Store.flush();m.remove();if(result.ok){toast('Награда выдана');playSound('ok');celebrate()}render()};
+  m.querySelector('#rv-back').onclick=()=>{if(!parentFormValid(m))return;reject(id);m.remove();render()};
   m.querySelector('#rv-no').onclick=()=>m.remove();
 }
 // Выбор навыка в формах: «Без навыка», навыки ребёнка, готовые «+ …», «+ Новый навык…» (создаётся при сохранении)

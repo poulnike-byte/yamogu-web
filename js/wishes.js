@@ -79,20 +79,24 @@ function parentWishesBlock(k){
   return h;
 }
 function wishForm(w,pre){
-  const m=modal(`<h3>${w?'Изменить желание':'Новое желание'}</h3><label>Название</label><input id="w-t" maxlength="60" value="${esc(w?w.title:pre?pre[0]:'')}"><label>Цена в монетах (${WISH_MIN}–${WISH_MAX})</label><input id="w-p" type="number" inputmode="numeric" value="${w?w.price:pre?pre[1]:''}"><button class="btn full" id="w-ok">Сохранить</button>`);
-  m.querySelector('#w-ok').onclick=()=>{const t=m.querySelector('#w-t').value,p=parseInt(m.querySelector('#w-p').value)||0,e=w?updateWish(K(),w.id,t,p):addWish(K(),t,p);if(e)return toast(e);m.remove();render()};
+  if(!ParentAccess.require())return;
+  const m=parentModal(`<h3>${w?'Изменить желание':'Новое желание'}</h3><label>Название</label><input id="w-t" maxlength="60" value="${esc(w?w.title:pre?pre[0]:'')}"><label>Цена в монетах (${WISH_MIN}–${WISH_MAX})</label><input id="w-p" type="number" inputmode="numeric" value="${w?w.price:pre?pre[1]:''}"><button class="btn full" id="w-ok">Сохранить</button>`);
+  m.querySelector('#w-ok').onclick=()=>{if(!parentFormValid(m))return;const t=m.querySelector('#w-t').value,p=parseInt(m.querySelector('#w-p').value)||0,e=w?updateWish(K(),w.id,t,p):addWish(K(),t,p);if(e)return toast(e);m.remove();render()};
 }
 function wishPicker(){
-  const m=modal('<h3>Новое желание</h3>'+WISH_TEMPLATES.map((t,i)=>`<div class="task c${i%5}"><div class="tx"><h3>${esc(t[0])}</h3><div class="meta"><span>${I.coin} ${t[1]}</span></div></div><button class="go" data-pick="${i}" aria-label="Выбрать">+</button></div>`).join('')+'<button class="btn full soft" data-pick="own" style="margin-top:8px">Своё желание…</button>');
+  if(!ParentAccess.require())return;
+  const m=parentModal('<h3>Новое желание</h3>'+WISH_TEMPLATES.map((t,i)=>`<div class="task c${i%5}"><div class="tx"><h3>${esc(t[0])}</h3><div class="meta"><span>${I.coin} ${t[1]}</span></div></div><button class="go" data-pick="${i}" aria-label="Выбрать">+</button></div>`).join('')+'<button class="btn full soft" data-pick="own" style="margin-top:8px">Своё желание…</button>');
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-pick]');if(!b)return;m.remove();wishForm(null,b.dataset.pick==='own'?null:WISH_TEMPLATES[+b.dataset.pick])});
 }
 function postponeForm(id){
-  const m=modal('<h3>Отложить выдачу</h3><label>Причина, например: пойдём в субботу</label><input id="pp-n" maxlength="80"><button class="btn full" id="pp-ok">Отложить</button>');
-  m.querySelector('#pp-ok').onclick=()=>{setPurchase(K(),id,'POSTPONED',m.querySelector('#pp-n').value.trim().slice(0,80));m.remove();toast('Отложено');render()};
+  if(!ParentAccess.require())return;
+  const m=parentModal('<h3>Отложить выдачу</h3><label>Причина, например: пойдём в субботу</label><input id="pp-n" maxlength="80"><button class="btn full" id="pp-ok">Отложить</button>');
+  m.querySelector('#pp-ok').onclick=()=>{if(!parentFormValid(m))return;setPurchase(K(),id,'POSTPONED',m.querySelector('#pp-n').value.trim().slice(0,80));m.remove();toast('Отложено');render()};
 }
 function cancelForm(id){
+  if(!ParentAccess.require())return;
   const p=K().purchases.find(x=>x.id===id);if(!p)return;
-  const m=modal(`<h3>Отменить покупку?</h3><p class="ip">«${esc(p.title)}»: ${coinsT(p.price)} вернутся ребёнку в полном объёме.</p><button class="btn full red" id="cp-ok">Отменить покупку</button><button class="btn full soft" id="cp-no" style="margin-top:8px">Не отменять</button>`);
+  const m=parentModal(`<h3>Отменить покупку?</h3><p class="ip">«${esc(p.title)}»: ${coinsT(p.price)} вернутся ребёнку в полном объёме.</p><button class="btn full red" id="cp-ok">Отменить покупку</button><button class="btn full soft" id="cp-no" style="margin-top:8px">Не отменять</button>`);
   m.querySelector('#cp-no').onclick=()=>m.remove();
-  m.querySelector('#cp-ok').onclick=()=>{setPurchase(K(),id,'CANCELLED');m.remove();toast('Монеты возвращены');render()};
+  m.querySelector('#cp-ok').onclick=()=>{if(!parentFormValid(m))return;setPurchase(K(),id,'CANCELLED');m.remove();toast('Монеты возвращены');render()};
 }
