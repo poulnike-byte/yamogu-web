@@ -11,6 +11,9 @@ import { chromium } from 'playwright-core';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.webmanifest': 'application/json' };
+// Браузер для проверок: по умолчанию установленный Microsoft Edge (как раньше).
+// YAMOGU_BROWSER_PATH задаёт путь к другому Chromium-браузеру.
+const BROWSER = process.env.YAMOGU_BROWSER_PATH ? { executablePath: process.env.YAMOGU_BROWSER_PATH } : { channel: 'msedge' };
 let server, base;
 test.before(async () => {
   server = http.createServer((q, r) => {
@@ -27,7 +30,7 @@ test.after(() => server.close());
 async function session(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yamogu-e2e-'));
   const open = async () => {
-    const ctx = await chromium.launchPersistentContext(dir, { channel: 'msedge', headless: true, viewport: { width: 420, height: 900 } });
+    const ctx = await chromium.launchPersistentContext(dir, { ...BROWSER, headless: true, viewport: { width: 420, height: 900 } });
     const page = ctx.pages()[0] || await ctx.newPage();
     page.on('pageerror', e => { throw e; });
     await page.goto(base);
@@ -338,7 +341,7 @@ test('Резервная копия: сохранить в файл, восст�
 
 // Запуск приветствия: экран загрузки, медленная и сломанная картинка
 async function freshPage(fn, routeFn) {
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ ...BROWSER, headless: true });
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const page = await ctx.newPage();
