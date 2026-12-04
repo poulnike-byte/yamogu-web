@@ -1,5 +1,5 @@
-const PREFIX='yamogu-child-',CACHE=PREFIX+'v5';
-const FILES=['/child/','/styles.css','/client.js','/family-domain.js','/manifest.webmanifest','/app-icon.png','/icon-192.png','/icon-512.png','/assets/valley.webp','/assets/home.png','/assets/star.png','/assets/progress.png','/assets/tasks.png','/assets/devices.png'];
+const PREFIX='yamogu-child-',CACHE=PREFIX+'v6';
+const FILES=['/child/','/styles.css','/client.js','/accessibility.js','/family-domain.js','/manifest.webmanifest','/app-icon.png','/icon-192.png','/icon-512.png','/assets/valley.webp','/assets/home.png','/assets/star.png','/assets/progress.png','/assets/tasks.png','/assets/devices.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith(PREFIX)&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{const url=new URL(event.request.url);if(event.request.method!=='GET'||url.origin!==self.location.origin||!FILES.includes(url.pathname))return;
