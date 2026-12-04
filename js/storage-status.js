@@ -12,7 +12,7 @@ function renderStorageStatus(){
   const text=document.createElement('p');text.textContent=state.pending?'Сохраняем изменения…':'Изменения не сохранены. Не закрывайте приложение: попробуйте ещё раз или сохраните копию.';box.appendChild(text);
   if(state.error&&!state.pending){
     const retry=document.createElement('button');retry.className='btn sm';retry.textContent='Повторить';retry.onclick=()=>save();box.appendChild(retry);
-    const copy=document.createElement('button');copy.className='btn sm soft';copy.textContent='Сохранить копию';copy.onclick=()=>{if(unlocked)exportBackup();else{if(!S.cur)S.cur='kirill';tab='parent';parentPage='hub';S.onb.done=true;render();toast('Для копии нужен вход родителя',true)}};box.appendChild(copy);
+    const copy=document.createElement('button');copy.className='btn sm soft';copy.textContent='Сохранить копию';copy.onclick=()=>{if(ParentAccess.active())exportBackup();else{if(!S.cur)S.cur='kirill';tab='parent';parentPage='hub';S.onb.done=true;render();toast('Для копии нужен вход родителя',true)}};box.appendChild(copy);
   }
 }
 addEventListener('yamogu-storage',renderStorageStatus);

@@ -6,6 +6,7 @@
 const BACKUP_FORMAT=1,BACKUP_MAX=5*1024*1024,BACKUP_NAG_DAYS=14;
 
 function buildBackup(){
+  if(!ParentAccess.require())throw new Error('Нужен вход родителя');
   const d=JSON.parse(JSON.stringify(S));delete d.pin;delete d._t;
   return JSON.stringify({app:'yamogu-web',format:BACKUP_FORMAT,exported:new Date().toISOString(),data:d},null,1);
 }
@@ -21,6 +22,7 @@ function parseBackup(text){
   catch(e){return{err:e.message||'Файл копии повреждён'}};
 }
 async function restoreBackup(d){
+  if(!ParentAccess.require())throw new Error('Нужен вход родителя');
   const next=normalize(StateSchema.validate(d));next.pin=S.pin||null;
   // Восстановление не является новым экспортом. Дата последнего экспорта относится к этому устройству.
   if(S.lastBackup)next.lastBackup=S.lastBackup;else delete next.lastBackup;
@@ -28,13 +30,15 @@ async function restoreBackup(d){
   if(!await replaceState(next))throw new Error('Не удалось сохранить копию. Прежние данные не изменены.');
   introOpen=false;parentPage='hub';wishPage='main';
 }
-function markBackup(){S.lastBackup=dayStr();save()}
+function markBackup(token){if(!ParentAccess.require(token))return;S.lastBackup=dayStr();save()}
 async function exportBackup(){
+  if(!ParentAccess.require())return;const token=ParentAccess.capture();
   const text=buildBackup(),name='yamogu-backup-'+dayStr()+'.json',file=new File([text],name,{type:'application/json'});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Копия данных ЯмогУ!'});markBackup();render();return}}
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Копия данных ЯмогУ!'});markBackup(token);render();return}}
   catch(e){if(e&&e.name==='AbortError')return}   // закрыл окно «Поделиться» — копия не сделана
+  if(!ParentAccess.require(token))return;
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);markBackup();toast('Скачивание копии начато. Проверьте файл в загрузках.',true);render();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);markBackup(token);toast('Скачивание копии начато. Проверьте файл в загрузках.',true);render();
 }
 const daysSinceBackup=()=>S.lastBackup?Math.max(0,daysBetween(S.lastBackup,dayStr())):null;
 const hasWork=()=>Object.values(S.kids).some(k=>k.log.length||k.coins||k.tasks.length||k.wishes.length);
@@ -55,18 +59,20 @@ function backupNag(){
   return`<div class="card c0" data-act="pp" data-id="settings" role="button" tabindex="0" style="cursor:pointer"><b>Сделайте копию данных</b><div class="small">${d===null?'Копия ещё не делалась.':'Последней копии '+d+' '+plural(d,'день','дня','дней')+'.'} Нажмите, чтобы сохранить её в файл: так данные не пропадут.</div></div>`;
 }
 function confirmRestore(text){
+  if(!ParentAccess.require())return;
   const r=parseBackup(text);if(r.err)return toast(r.err);
   const d=r.data,cnt=id=>d.kids[id].tasks.length+' '+plural(d.kids[id].tasks.length,'задание','задания','заданий')+', монет '+(d.kids[id].coins||0);
   const when=r.exported?new Date(r.exported).toLocaleDateString('ru-RU'):'неизвестно';
-  const m=modal(`<h3>Восстановить данные?</h3><p class="ip">Копия от ${esc(when)}:<br>Кирилл: ${esc(cnt('kirill'))}<br>Вика: ${esc(cnt('vika'))}</p>
+  const m=parentModal(`<h3>Восстановить данные?</h3><p class="ip">Копия от ${esc(when)}:<br>Кирилл: ${esc(cnt('kirill'))}<br>Вика: ${esc(cnt('vika'))}</p>
     <p class="ip"><b>Все данные на этом телефоне будут заменены данными из копии.</b> PIN останется прежним.</p>
     <button class="btn full red" id="rs-ok">Заменить данные</button><button class="btn full soft" id="rs-no" style="margin-top:8px">Отмена</button>`);
   m.querySelector('#rs-no').onclick=()=>m.remove();
-  m.querySelector('#rs-ok').onclick=async()=>{if(m.dataset.busy)return;m.dataset.busy='1';m.setAttribute('aria-busy','true');m.querySelector('#rs-ok').textContent='Восстанавливаем…';m.querySelectorAll('button').forEach(b=>b.disabled=true);try{await restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()}catch(e){toast(e.message||'Не удалось восстановить копию',true)}finally{delete m.dataset.busy;m.removeAttribute('aria-busy');m.querySelector('#rs-ok').textContent='Заменить данные';m.querySelectorAll('button').forEach(b=>b.disabled=false)}};
+  m.querySelector('#rs-ok').onclick=async()=>{if(!parentFormValid(m)||m.dataset.busy)return;m.dataset.busy='1';m.setAttribute('aria-busy','true');m.querySelector('#rs-ok').textContent='Восстанавливаем…';m.querySelectorAll('button').forEach(b=>b.disabled=true);try{await restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()}catch(e){toast(e.message||'Не удалось восстановить копию',true)}finally{delete m.dataset.busy;m.removeAttribute('aria-busy');m.querySelector('#rs-ok').textContent='Заменить данные';m.querySelectorAll('button').forEach(b=>b.disabled=false)}};
 }
 document.addEventListener('change',async e=>{
   if(!e.target||e.target.id!=='bk-file'||!e.target.files||!e.target.files[0])return;
+  if(!ParentAccess.require())return;const token=ParentAccess.capture();
   const f=e.target.files[0];e.target.value='';
   if(f.size>BACKUP_MAX)return toast('Файл слишком большой');
-  try{confirmRestore(await f.text())}catch(err){toast('Не удалось прочитать файл')}
+  try{const text=await f.text();if(ParentAccess.require(token))confirmRestore(text)}catch(err){toast('Не удалось прочитать файл')}
 });

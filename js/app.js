@@ -41,7 +41,7 @@ const todays=k=>k.tasks.filter(isToday);
 const occursOn=FamilyDomain.occursOn;
 // Создаёт на сегодня задания по активным шаблонам; безопасно вызывать сколько угодно раз. Возвращает, сколько создано.
 function ensureOcc(){
-  if(!Store.canWrite())return 0;let count=0;
+  if(replacingState||!Store.canWrite())return 0;let count=0;
   for(const id in S.kids){const k=S.kids[id],result=FamilyDomain.reduceKid(k,'task.materialize',{},dayStr());if(result.ok&&result.changed){Object.assign(k,result.kid);count+=result.value}}
   if(count)save();return count;
 }
@@ -72,17 +72,16 @@ const avail=FamilyDomain.available;
 const openPurchase=(k,wishId)=>k.purchases.find(p=>p.wishId===wishId&&(p.status==='BOUGHT'||p.status==='POSTPONED'));
 const save=()=>{S._t=Date.now();return Store.write(S)};
 let replacingState=false;
-async function replaceState(next){
-  if(replacingState||!Store.canWrite())return false;replacingState=true;
-  try{const result=await Store.write(next);if(!result.ok)return false;S=next;applyNames();return true}finally{replacingState=false}
-}
+async function replaceState(next){return ParentAccess.replace(next)}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const K=()=>S.kids[S.cur], kinfo=()=>KIDS.find(k=>k.id===S.cur);
 
 // ---- Правила (как TaskRepositoryRules.kt) ----
 function applyKidRule(k,type,payload,operationId=uid()){
+  if(replacingState)return{ok:false,code:'BUSY'};
   if(!Store.canWrite())return{ok:false,code:'READ_ONLY'};
+  if(!['task.submit','wish.reserve','wish.goal'].includes(type)&&!ParentAccess.require())return{ok:false,code:'PARENT_LOCKED'};
   const result=FamilyDomain.reduceKid(k,type,payload,dayStr(),operationId);
   if(result.ok&&result.changed){Object.assign(k,result.kid);save()}return result;
 }
@@ -93,7 +92,7 @@ function del(id){return applyKidRule(K(),'task.skip',{id}).ok}
 
 // ---- PIN (соль + SHA-256) ----
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function setPin(p){const salt=uid(),previous=S.pin;S.pin={salt,hash:await sha(salt+p)};const result=await save();if(!result.ok&&previous)S.pin=previous;return result.ok}
+async function setPin(p,oldPin){return (await ParentAccess.writePin(p,oldPin)).ok}
 async function checkPin(p){return !!S.pin&&await sha(S.pin.salt+p)===S.pin.hash}
 
 // ================= «Знакомство родителя» (порт ParentIntro.kt) =================
@@ -240,6 +239,7 @@ function qView(q,A,head){
 function qOf(id){return id[0]==='q'?familyQ(Number(id.slice(1))-1,intro().family):wishQ(Number(id.slice(1))-1)}
 const ansOf=id=>id[0]==='q'?intro().family:(intro().wish[intro().wk]=intro().wish[intro().wk]||{});
 function introAct(act,b){
+  if(!ParentAccess.require())return;
   const I=intro(),id=b.dataset.id,qid=b.dataset.q;
   if(act==='i_opt'){const q=qOf(qid),A=ansOf(qid),r=toggleOpt(q,A[qid]||[],Number(id));if(r===null)return toast('Выберите до '+q.m+' вариантов');A[qid]=r;if(q.free){A[qid+TXT]=[]}}
   else if(act==='i_none'){const A=ansOf(qid);A[qid]=[NONE];if(qOf(qid).free)A[qid+TXT]=[]}
@@ -264,7 +264,7 @@ function introAct(act,b){
 }
 let introOpen=false;
 // ---- UI ----
-let tab=(/#tab=(home|goals|route|progress|wishes|parent)/.exec(location.hash)||[])[1]||'route',unlocked=false;   // вкладки: home, goals, route, progress, wishes (+ parent: вход с «Главной»)
+let tab=(/#tab=(home|goals|route|progress|wishes|parent)/.exec(location.hash)||[])[1]||'route';   // вкладки: home, goals, route, progress, wishes (+ parent: вход с «Главной»)
 const $app=document.getElementById('app');
 function toast(m,immediate=false){
   const show=()=>{const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)};
@@ -299,7 +299,7 @@ function render(){
 
 // Родительская навигация (только в открытом кабинете): Семья / Задания / Прогресс / Настройки. Выход в детский режим — «Выйти из кабинета» на главной кабинета.
 function parentNav(){
-  if(tab!=='parent'||!unlocked||introOpen)return'';
+  if(tab!=='parent'||!ParentAccess.active()||introOpen)return'';
   const cur={hub:'hub',review:'hub',goals:'report',wishes:'hub',tasks:'tasks',report:'report',settings:'settings'}[parentPage]||'hub';
   const b=(id,img,l)=>`<button data-act="pn" data-id="${id}" class="${cur===id?'on':''}" aria-label="${l}${cur===id?', выбрано':''}" aria-current="${cur===id?'page':'false'}"><img src="img/${img}.png" alt="">${l}</button>`;
   return `<nav class="pnav" aria-label="Кабинет родителя">${b('hub','ref_nav_home','Семья')}${b('tasks','ref_task_bag','Задания')}${b('report','ref_nav_bars','Прогресс')}${b('settings','ref_nav_menu','Настройки')}</nav>`;
@@ -339,7 +339,8 @@ function viewGoals(){
 }
 // Родитель: цели ребёнка (шаблоны + своя), максимум 10 активных, название 3–60, цель 1–7 (как GoalService)
 function goalForm(pre){
-  const k=K(),m=modal(`<h3>Цель на неделю: ${esc(kinfo().name)}</h3>
+  if(!ParentAccess.require())return;
+  const k=K(),m=parentModal(`<h3>Цель на неделю: ${esc(kinfo().name)}</h3>
    <div class="row" style="margin-bottom:10px">${GOAL_TEMPLATES.map((t,i)=>`<button class="btn sm soft" data-tpl="${i}">${esc(t.title)}</button>`).join('')}</div>
    <label>Название</label><input id="g-t" maxlength="60" value="${esc(pre.title||'')}"><label>Навык (какие задания считаются)</label>${skillSelect(k,'g-s',true,'Любые задания')}
    <label>Сколько подтверждённых заданий в неделю (1–7)</label><input id="g-n" type="number" inputmode="numeric" value="${pre.target||5}">
@@ -347,6 +348,7 @@ function goalForm(pre){
   bindSkillSelect(m,'g-s');
   m.addEventListener('click',ev=>{const b=ev.target.closest('[data-tpl]');if(b){const t=GOAL_TEMPLATES[+b.dataset.tpl];m.querySelector('#g-t').value=t.title;m.querySelector('#g-n').value=t.target}});
   m.querySelector('#g-ok').onclick=()=>{
+    if(!parentFormValid(m))return;
     const title=m.querySelector('#g-t').value.trim(),n=parseInt(m.querySelector('#g-n').value)||0,act=k.goals.filter(g=>g.status==='ACTIVE');
     if(title.length<3||title.length>60)return toast('Название от 3 до 60 символов');
     if(n<1||n>7)return toast('Цель: от 1 до 7 в неделю');
@@ -392,7 +394,8 @@ function viewProgress(){
 }
 
 function taskForm(pre){
-  const m=modal(`<h3>Новое задание для ${esc(kinfo().name)}</h3><label>Название</label><input id="f-t" value="${esc(pre.t||'')}">
+  if(!ParentAccess.require())return;
+  const m=parentModal(`<h3>Новое задание для ${esc(kinfo().name)}</h3><label>Название</label><input id="f-t" value="${esc(pre.t||'')}">
    <label>Описание / шаги</label><textarea id="f-d" rows="3">${esc(pre.d||'')}</textarea>
    <div class="grid"><div><label>Монеты</label><input id="f-c" type="number" inputmode="numeric" value="${pre.c??10}"></div>
    <div><label>XP</label><input id="f-x" type="number" inputmode="numeric" value="${pre.x??10}"></div></div>
@@ -401,6 +404,7 @@ function taskForm(pre){
    <button class="btn full" id="f-ok">Добавить</button>`);
   bindSkillSelect(m,'f-s');
   m.querySelector('#f-ok').onclick=()=>{
+    if(!parentFormValid(m))return;
     const t=m.querySelector('#f-t').value.trim();if(!t)return toast('Нужно название');
     const sk=resolveSkill(m,K(),'f-s');if(sk.err)return toast(sk.err);
     const n=(id)=>Math.min(10000,Math.max(0,parseInt(m.querySelector(id).value)||0));
@@ -414,14 +418,15 @@ function taskForm(pre){
 document.addEventListener('click',async e=>{
   if(replacingState||!Store.canWrite())return;
   const tb=e.target.closest('[data-tab]');
-  if(tb){tab=tb.dataset.tab;tabChanged=true;routeFocus=true;if(tab!=='parent'){unlocked=false;introOpen=false}parentPage='hub';wishPage='main';return render()}
+  if(tb){tab=tb.dataset.tab;tabChanged=true;routeFocus=true;if(tab!=='parent'){ParentAccess.lock();introOpen=false}parentPage='hub';wishPage='main';return render()}
   const b=e.target.closest('[data-act]');if(!b)return;
   const id=b.dataset.id,act=b.dataset.act,pinVal=()=>(document.getElementById('pin')||{}).value||'';
+  if((act.startsWith('i_')||['deliver','postpone','cancelp','editwish','hidewish','review','stage','reject','del','deltpl','addgoal','delgoal','delwish','sound','pp','pn','editkid','chpin','help','shopsw','decorefund','backup','restore','addtask','catalog','addwish','reset','range'].includes(act)||(act==='who'&&b.dataset.stay))&&!ParentAccess.require())return;
   if(act==='hidehint'){S.hintHome=1;save()}
-  else if(act==='who'){S.cur=id;save();if(!b.dataset.stay){tab='route';unlocked=false}}
+  else if(act==='who'){S.cur=id;save();if(!b.dataset.stay){tab='route';ParentAccess.lock()}}
   else if(act==='toparent'){tab='parent';tabChanged=true;parentPage='hub'}
   else if(act==='rnode'){return routeTaskDialog(id)}
-  else if(act==='switch'){S.cur=null;unlocked=false;save()}
+  else if(act==='switch'){S.cur=null;ParentAccess.lock();save()}
   else if(act==='submit'){submit(id);toast('Отправлено родителю')}
   else if(act==='wishbuy'){return confirmBuy(id)}
   else if(act==='wishgoal'){setGoal(K(),id)}
@@ -433,8 +438,8 @@ document.addEventListener('click',async e=>{
   else if(act.startsWith('ob_')){onboardAct(act,b)}
   else if(act==='i_open'){introOpen=true}
   else if(act.startsWith('i_')){introAct(act,b)}
-  else if(act==='newpin'){const p=pinVal();if(!/^\d{4,6}$/.test(p))return toast('PIN: 4–6 цифр');const stored=await setPin(p);unlocked=true;if(!stored)toast('PIN пока только в памяти. Сохраните копию или повторите запись до закрытия приложения.',true);parentPage='hub';introOpen=!S.intro.done}
-  else if(act==='unlock'){if(await checkPin(pinVal())){unlocked=true;parentPage='hub';introOpen=!S.intro.done}else return toast('Неверный PIN')}
+  else if(act==='newpin'){if(S.pin)return toast('PIN уже задан. Войдите с действующим PIN');const result=await ParentAccess.writePin(pinVal());if(!result.ok&&!result.volatile)return toast(result.message,true);if(!ParentAccess.active())return;parentPage='hub';introOpen=!S.intro.done;if(result.message)toast(result.message,true)}
+  else if(act==='unlock'){const result=await ParentAccess.enter(pinVal());if(!result.ok)return toast(result.message,true);parentPage='hub';introOpen=!S.intro.done}
   else if(act==='range'){reportRange=id==='4w'?'4w':'week'}
   else if(act==='review'){return reviewDialog(id)}
   else if(act==='stage'){moveStage(K(),id,Number(b.dataset.dir))}
@@ -457,25 +462,26 @@ document.addEventListener('click',async e=>{
   else if(act==='decorefund'){if(refundDeco(K(),id))toast('Монеты возвращены')}
   else if(act==='backup'){return exportBackup()}
   else if(act==='restore'){document.getElementById('bk-file').click();return}
-  else if(act==='lock'){unlocked=false;introOpen=false;parentPage='hub'}
+  else if(act==='lock'){ParentAccess.lock();introOpen=false;parentPage='hub'}
   else if(act==='addtask'){return taskForm({})}
   else if(act==='catalog'){
-    const m=modal('<h3>Каталог заданий</h3>'+CATALOG.map((c,i)=>`<div class="task c${i%5}"><img class="ic" src="${iconFor(c.t)}" alt=""><div class="tx"><h3>${esc(c.t)}</h3><div class="meta">${I.coin} ${c.c}</div></div><button class="go" data-pick="${i}">+</button></div>`).join(''));
-    m.addEventListener('click',ev=>{const p=ev.target.closest('[data-pick]');if(p){const c=CATALOG[+p.dataset.pick];m.remove();taskForm({t:c.t,d:c.d,c:c.c,x:10})}});return;
+    const m=parentModal('<h3>Каталог заданий</h3>'+CATALOG.map((c,i)=>`<div class="task c${i%5}"><img class="ic" src="${iconFor(c.t)}" alt=""><div class="tx"><h3>${esc(c.t)}</h3><div class="meta">${I.coin} ${c.c}</div></div><button class="go" data-pick="${i}">+</button></div>`).join(''));
+    m.addEventListener('click',ev=>{if(!parentFormValid(m))return;const p=ev.target.closest('[data-pick]');if(p){const c=CATALOG[+p.dataset.pick];m.remove();taskForm({t:c.t,d:c.d,c:c.c,x:10})}});return;
   }
   else if(act==='addwish'){return wishPicker()}
   else if(act==='forgot'){
     const m=modal('<h3>Забыли PIN?</h3><p class="ip">PIN нельзя восстановить. Чтобы задать новый, придётся <b>удалить все данные на этом устройстве</b>: задания, монеты, желания, ответы знакомства и сам PIN. Это нельзя отменить.</p><label>Для подтверждения напишите слово УДАЛИТЬ</label><input id="fg-w" autocomplete="off" autocapitalize="characters"><button class="btn full red" id="fg-ok">Удалить всё и задать новый PIN</button><button class="btn full soft" id="fg-no" style="margin-top:8px">Отмена</button>');
+    m.dataset.parentRecovery='1';
     m.querySelector('#fg-no').onclick=()=>m.remove();
-    m.querySelector('#fg-ok').onclick=async()=>{ if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
-      const keep=S.hintHome,cur=S.cur,next=normalize({kids:{kirill:blank(),vika:blank()},cur:cur,pin:null});if(keep)next.hintHome=keep;
-      m.dataset.busy='1';const ok=await replaceState(next);delete m.dataset.busy;if(!ok)return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true); unlocked=false; introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
+    m.querySelector('#fg-ok').onclick=async()=>{ if(!m.isConnected||m.dataset.busy||tab!=='parent')return;if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
+      const word=m.querySelector('#fg-w').value;
+      m.dataset.busy='1';const ok=await ParentAccess.erase(word);delete m.dataset.busy;if(!ok)return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true); ParentAccess.lock(); introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
     return;
   }
-  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){const next=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});if(!await replaceState(next))return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true);unlocked=false;introOpen=false}else return}
+  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){if(!ParentAccess.require()||!await ParentAccess.erase('УДАЛИТЬ'))return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true);ParentAccess.lock();introOpen=false}else return}
   render();
 });
-document.addEventListener('input',e=>{if(replacingState||!Store.canWrite())return;const t=e.target;
+document.addEventListener('input',e=>{if(replacingState||!Store.canWrite()||!ParentAccess.active())return;const t=e.target;
   if(t.dataset&&t.dataset.free){const A=ansOf(t.dataset.free);A[t.dataset.free+TXT]=[t.value];A[t.dataset.free]=A[t.dataset.free]&&A[t.dataset.free][0]===NONE?[]:A[t.dataset.free]||[];save();
     const nb=document.querySelector('[data-act="i_next"]');if(nb)nb.disabled=!answered(qOf(t.dataset.free),A)}
   else if(t.dataset&&t.dataset.price!==undefined){intro().draft[Number(t.dataset.price)].price=parseInt(t.value)||0;save()}});
@@ -483,8 +489,8 @@ document.addEventListener('input',e=>{if(replacingState||!Store.canWrite())retur
 addEventListener('yamogu-before-transfer',e=>{
   if(replacingState||document.querySelector('.modal')||$app.querySelector('input:not([type=file]):not([type=hidden]),textarea,select'))e.preventDefault();
 });
-addEventListener('yamogu-state-reloaded',()=>{if(!S)return;unlocked=false;introOpen=false;parentPage='hub';wishPage='main';S=load();render()});
-addEventListener('yamogu-editor-mode',()=>{if(S&&!EditorLease.active()){unlocked=false;introOpen=false;render()}});
+addEventListener('yamogu-state-reloaded',()=>{if(!S)return;ParentAccess.lock();introOpen=false;parentPage='hub';wishPage='main';S=load();render()});
+addEventListener('yamogu-editor-mode',()=>{if(S&&!EditorLease.active()){ParentAccess.lock();introOpen=false;render()}});
 // Старт — только когда загружены все скрипты (иначе render() мог вызваться раньше, чем появились onboarding.js, cosmetics.js и др.)
 window.addEventListener('load',()=>Store.init().then(()=>{S=load();render();Startup.reveal()}).catch(()=>Startup.hide()));
 if('serviceWorker' in navigator){

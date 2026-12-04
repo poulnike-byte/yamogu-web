@@ -43,7 +43,7 @@ function clampPan(p){const lim=Math.abs(coverTransform(innerWidth,innerHeight).o
 })();
 function syncValley(resizeOnly){
   const el=document.getElementById('valley');if(!el||typeof S==='undefined'||!S)return;
-  const route=tab==='route'&&!!S.cur&&S.onb&&S.onb.done,parent=tab==='parent'&&unlocked;
+  const route=tab==='route'&&!!S.cur&&S.onb&&S.onb.done,parent=tab==='parent'&&ParentAccess.active();
   const mode=route?'route':parent?'parent':'page',was=valley.mode;valley.mode=mode;
   document.body.dataset.mode=mode;
   const layer=document.getElementById('routeLayer'),stage=document.getElementById('vstage');

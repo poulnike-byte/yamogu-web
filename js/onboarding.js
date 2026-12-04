@@ -15,7 +15,7 @@ function onboardView(){
   const O=S.onb,st=O.step,kid=KIDS.find(k=>k.id===O.child);
   const dots=`<div role="img" aria-label="Шаг ${st+1} из 3" style="display:flex;gap:8px;justify-content:center;margin:6px 0 14px">${[0,1,2].map(i=>`<i style="width:${i===st?28:10}px;height:10px;border-radius:5px;background:${i===st?'var(--blue)':'var(--dot-off)'};display:block"></i>`).join('')}</div>`;
   const back=st>0?'<button class="gear" data-act="ob_back" aria-label="Назад">‹</button>':'';
-  if(st===0)return"<div class=\"wl wm-display\"><img class=\"wl-bg wm-preload\" src=\"img/welcome_sky_v43.png\" alt=\"\" aria-hidden=\"true\"><main class=\"wm-stage\"><iframe src=\"moss-preview.html?v=58&app=1\" title=\"Сад ЯмогУ!\" tabindex=\"-1\" aria-hidden=\"true\"></iframe><button class=\"wm-start\" data-act=\"ob_next\" aria-label=\"Начать\"></button><button class=\"wm-parent\" data-act=\"ob_parent\" aria-label=\"Я родитель\"></button></main></div>";
+  if(st===0)return"<div class=\"wl wm-display\"><img class=\"wl-bg wm-preload\" src=\"img/welcome_sky_v43.png\" alt=\"\" aria-hidden=\"true\"><main class=\"wm-stage\"><iframe src=\"moss-preview.html?v=59&app=1\" title=\"Сад ЯмогУ!\" tabindex=\"-1\" aria-hidden=\"true\"></iframe><button class=\"wm-start\" data-act=\"ob_next\" aria-label=\"Начать\"></button><button class=\"wm-parent\" data-act=\"ob_parent\" aria-label=\"Я родитель\"></button></main></div>";
   if(st===1){const ages=obAges(O.child);
     return`<main><div class="top">${back}<div class="hello"><b>Давай познакомимся!</b></div></div>${dots}
     <label>Как тебя зовут?</label><input id="ob-name" maxlength="${OB_NAME_MAX}" placeholder="${esc(kid.name)}" value="${esc(O.name)}" autocomplete="off">
@@ -28,10 +28,11 @@ function onboardView(){
     <button class="btn full" data-act="ob_next" ${n===OB_REQUIRED?'':'disabled'} style="margin-top:8px">${n===OB_REQUIRED?'Продолжить':`Выбрано ${n} из ${OB_REQUIRED}`}</button></main>`;
 }
 function onboardAct(act,b){
+  if(!Store.canWrite()||S.onb.done)return;
   const O=S.onb,id=b.dataset.id;
   const nameEl=document.getElementById('ob-name');if(nameEl)O.name=nameEl.value;   // имя вводится без перерисовки, забираем при любом действии
   if(act==='ob_back'){O.step=Math.max(0,O.step-1)}
-  else if(act==='ob_parent'){S.cur=O.child;O.done=true;tab='parent';tabChanged=true;parentPage='hub';unlocked=false}   // «Я родитель» → прежний вход в кабинет (PIN)
+  else if(act==='ob_parent'){S.cur=O.child;O.done=true;tab='parent';tabChanged=true;parentPage='hub';ParentAccess.lock()}   // «Я родитель» → прежний вход в кабинет (PIN)
   else if(act==='ob_age'){O.age=Number(id)}
   else if(act==='ob_child'){O.child=id;if(!obAges(id).includes(O.age))O.age=null}
   else if(act==='ob_skill'){

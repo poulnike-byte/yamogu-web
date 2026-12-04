@@ -70,7 +70,7 @@ test('PIN: задаётся, переживает перезапуск, неве
 
 test('«Забыли PIN?»: нужно слово УДАЛИТЬ, потом новый PIN', async () => session(async s => {
   let p = s.page; await asKirill(p); await toParent(p, '2468');
-  await p.evaluate(() => { unlocked = false; render(); });
+  await p.evaluate(() => { ParentAccess.lock(); render(); });
   await p.click('[data-act=forgot]'); await p.fill('#fg-w', 'нет'); await p.click('#fg-ok');
   assert.equal(await p.evaluate(() => !!S.pin), true, 'без слова ничего не удаляется');
   await p.fill('#fg-w', 'удалить'); await p.click('#fg-ok');
@@ -113,9 +113,9 @@ test('Цели: ставятся, считаются по подтверждён
 }));
 
 test('Прогресс: неделя по дням, навыки, достижения', async () => session(async s => {
-  let p = s.page; await asKirill(p);
+  let p = s.page; await asKirill(p); await toParent(p,'2468');
   await p.evaluate(() => { const sk = addSkill(K(), 'Порядок'); K().log.push({ day: dayStr(), title: 'x', skill: sk.id, help: 'INDEPENDENT' }); K().tasks.push({ id: 'w', title: 'W', desc: '', coins: 1, xp: 1, status: 'AVAILABLE' }); submit('w'); render(); });
-  await p.click('[data-tab=progress]');
+  await kidMode(p);await p.click('[data-tab=progress]');
   for (const t of ['Моя неделя', 'Последние 4 недели', 'Мои навыки', 'достижение']) assert.ok(await p.isVisible(`text=${t}`), t);
   assert.equal(await p.locator('[role=img][aria-label*="сегодня"]').count(), 1);
 }));
@@ -126,12 +126,13 @@ test('Звук: играет при подтверждении, родитель
   assert.equal(wav[0], 200); assert.ok(wav[1] > 50000, 'файл звука не пустой');
   assert.equal(await p.evaluate(() => typeof Howl), 'function');
   await p.evaluate(() => { window.__plays = 0; Howl.prototype.play = function () { window.__plays++; return 0; }; });   // слышать звук тест не может — считаем вызовы
+  await toParent(p,'2468');
   const approveOne = async id => {
-    await p.evaluate(i => { K().tasks.push({ id: i, title: i, desc: '', coins: 1, xp: 1, status: 'AVAILABLE' }); submit(i); tab = 'parent'; unlocked = true; parentPage = 'review'; render(); }, id);
+    await p.evaluate(i => { K().tasks.push({ id: i, title: i, desc: '', coins: 1, xp: 1, status: 'AVAILABLE' }); submit(i); tab = 'parent'; parentPage = 'review'; render(); }, id);
     await p.click(`[data-act=review][data-id=${id}]`); await p.click('[data-help=INDEPENDENT]'); await p.click('#rv-ok');
   };
   await approveOne('a1'); assert.equal(await p.evaluate(() => window.__plays), 1, 'при подтверждении звук играет');
-  await p.evaluate(() => { tab = 'parent'; unlocked = true; parentPage = 'settings'; render(); });
+  await p.evaluate(() => { tab = 'parent'; parentPage = 'settings'; render(); });
   await p.click('[data-act=sound]'); assert.equal(await p.evaluate(() => S.sound), false); assert.ok(await p.isVisible('text=выключен'));
   await approveOne('a2'); assert.equal(await p.evaluate(() => window.__plays), 1, 'при выключенном звуке тишина');
 }));
@@ -278,6 +279,7 @@ test('Украшения карты: покупка, «Надеть», дост�
   assert.deepEqual(await p.evaluate(() => [decoOwns(K(), decoById('flag_star')), decoOwns(K(), decoById('trail_green')), decoOwns(K(), decoById('ring_gold'))]), [false, false, false]);
   await p.evaluate(() => { K().coins = 150; K().tasks.push({ id: 'z1', date: dayStr(), title: 'Т', desc: '', coins: 0, xp: 0, status: 'AVAILABLE' }); });
   assert.deepEqual(await p.evaluate(() => [decoOwns(K(), decoById('flag_star')), decoOwns(K(), decoById('trail_green'))]), [true, false]);
+  await toParent(p,'2468');
   await p.evaluate(() => { submit('z1'); approve('z1', 'INDEPENDENT'); });
   assert.equal(await p.evaluate(() => decoOwns(K(), decoById('ring_gold'))), true, 'все задания дня подтверждены = вершина достигнута');
   // покупка через экран: «Хочу» → подтверждение → куплено и надето, баланс уменьшился
@@ -304,6 +306,7 @@ test('Украшения карты: покупка, «Надеть», дост�
   // возврат: в течение суток — монеты возвращаются и надетое снимается; позже суток — нельзя
   await p.evaluate(() => { S.shopOff = false; buyDeco(K(), 'trail_stone'); equipDeco(K(), 'trail_stone'); });
   const before = await p.evaluate(() => avail(K()));
+  await toParent(p,'2468');
   assert.equal(await p.evaluate(() => refundDeco(K(), 'trail_stone')), true);
   assert.deepEqual(await p.evaluate(b => [avail(K()) - b, decoWorn(K(), "TRAIL").id], before), [100, "trail_sand"]);
   await p.evaluate(() => { K().deco.bought.find(b => b.id === 'flag_blue').at = Date.now() - 25 * 3600 * 1000; });
@@ -336,6 +339,7 @@ test('Резервная копия: сохранить в файл, восст�
   }
   assert.equal(await p.evaluate(() => K().coins), 77, 'после плохих файлов данные целы');
   // напоминание на главной странице кабинета: свежая копия — молчим, старая — напоминаем
+  assert.equal(await p.evaluate(()=>ParentAccess.active()),false);await toParent(p,'2468');
   assert.ok(await p.isVisible('text=Моя семья')); assert.ok(!await p.isVisible('text=Сделайте копию данных'));
   await p.evaluate(() => { S.lastBackup = addDays(dayStr(), -20); render(); }); assert.ok(await p.isVisible('text=Сделайте копию данных'));
 }));
@@ -394,6 +398,8 @@ test('Имена из копии остаются текстом во всех �
   const copy=await p.evaluate(([name,other])=>{const o=JSON.parse(buildBackup());o.data.kids.kirill.name=name;o.data.kids.vika.name=other;o.data.pin={salt:'foreign',hash:'a'.repeat(64)};return JSON.stringify(o)},[name,other]);
   await p.setInputFiles('#bk-file',{name:'safe-names.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');await p.waitForSelector('#rs-ok',{state:'detached'});
   assert.equal(await p.locator('#bk-tag,[autofocus]').count(),0);
+  assert.equal(await p.evaluate(()=>ParentAccess.active()),false,'восстановление завершает прежнюю сессию');
+  await toParent(p,'2468');
   assert.ok((await p.locator('.pkid').first().textContent()).includes(name));
   const views=await p.evaluate(()=>{
     const inspect=(label,html)=>{const fragment=document.createElement('template');fragment.innerHTML=html;return{label,bad:!!fragment.content.querySelector('#bk-tag,[autofocus]'),text:fragment.content.textContent}};
@@ -486,16 +492,17 @@ test('Импорт: abort/error двух хранилищ оставляют п�
 
 test('Хранилище: при первом отказе взрослый может экспортировать данные, а несохранённая смена PIN не отменяет прежний',async()=>session(async s=>{
   const p=s.page;await asKirill(p);await storageFault(p,'both-abort');
-  await toParent(p,'2468');assert.equal(await p.evaluate(()=>unlocked),true);
+  await toParent(p,'2468');assert.equal(await p.evaluate(()=>ParentAccess.active()),true);
   const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#storage-status').getByRole('button',{name:'Сохранить копию',exact:true}).click()]);
   assert.equal(JSON.parse(fs.readFileSync(await download.path(),'utf8')).data.pin,undefined);
   await storageFault(p,'none');await p.locator('#storage-status').getByRole('button',{name:'Повторить',exact:true}).click();await p.waitForSelector('#storage-status',{state:'hidden'});
-  await storageFault(p,'both-error');assert.equal(await p.evaluate(()=>setPin('1357')),false);assert.equal(await p.evaluate(()=>checkPin('2468')),true);assert.equal(await p.evaluate(()=>checkPin('1357')),false);
+  await storageFault(p,'both-error');assert.equal(await p.evaluate(()=>setPin('1357','2468')),false);assert.equal(await p.evaluate(()=>checkPin('2468')),true);assert.equal(await p.evaluate(()=>checkPin('1357')),false);
 }));
 
 test('Вкладки: устаревший снимок не стирает подтверждённую награду',async()=>session(async s=>{
   const first=s.page;await asKirill(first);await first.evaluate(()=>save());
   const second=await first.context().newPage();await second.goto(base);await second.waitForFunction(()=>S&&S.cur==='kirill');
+  await first.bringToFront();await toParent(first,'2468');
   await first.evaluate(async()=>{K().tasks.push({id:'tabs-award',title:'Рюкзак',coins:10,xp:5,status:'WAITING_APPROVAL'});approve('tabs-award','INDEPENDENT');await Store.flush()});
   await second.evaluate(async()=>{K().name='Соня';await save()});
   const third=await first.context().newPage();await third.goto(base);await third.waitForFunction(()=>S&&S.cur==='kirill');
@@ -514,10 +521,11 @@ test('Вкладки: передача загружает свежие данн�
   assert.deepEqual(await second.evaluate(()=>[Store.canWrite(),document.getElementById('app').inert]),[false,true]);
   assert.equal(await first.evaluate(()=>Store.canWrite()),true);
   if(process.env.YAMOGU_TABS_CAPTURE_DIR){const target=path.resolve(process.env.YAMOGU_TABS_CAPTURE_DIR);fs.mkdirSync(target,{recursive:true});for(const width of [390,1024]){await second.setViewportSize({width,height:844});await second.screenshot({path:path.join(target,'readonly-'+width+'.png'),fullPage:true});assert.equal(await second.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)}await second.setViewportSize({width:420,height:900})}
-  await first.evaluate(async()=>{K().coins=17;unlocked=true;await save()});
+  await first.bringToFront();await toParent(first,'2468');
+  await first.evaluate(async()=>{K().coins=17;await save()});
   await second.click('#take-editor');await second.waitForFunction(()=>Store.canWrite());
-  assert.deepEqual(await second.evaluate(()=>[K().coins,unlocked,document.getElementById('app').inert]),[17,false,false]);
-  assert.deepEqual(await first.evaluate(()=>[Store.canWrite(),unlocked,document.getElementById('app').inert]),[false,false,true]);
+  assert.deepEqual(await second.evaluate(()=>[K().coins,ParentAccess.active(),document.getElementById('app').inert]),[17,false,false]);
+  assert.deepEqual(await first.evaluate(()=>[Store.canWrite(),ParentAccess.active(),document.getElementById('app').inert]),[false,false,true]);
   assert.equal(await first.evaluate(async()=>{K().coins=999;return(await save()).code}),'READ_ONLY');
   await second.evaluate(async()=>{K().name='Соня';await save()});
   assert.equal(await first.evaluate(()=>Store.takeControl()),true);
@@ -527,6 +535,7 @@ test('Вкладки: передача загружает свежие данн�
 
 test('Вкладки: открытый черновик и ошибка сохранения запрещают передачу',async()=>session(async s=>{
   const first=s.page;await asKirill(first);await first.evaluate(()=>save());const second=await companion(first);
+  await first.bringToFront();await toParent(first,'2468');
   await first.evaluate(()=>taskForm({}));await first.fill('#f-t','Не потерять черновик');
   assert.equal(await second.evaluate(()=>Store.takeControl()),false);
   assert.equal(await first.inputValue('#f-t'),'Не потерять черновик');assert.equal(await first.evaluate(()=>Store.canWrite()),true);
@@ -619,3 +628,103 @@ test('Подтверждение: отклонённая награда не о�
  assert.equal(await p.getByText('Награда выдана',{exact:true}).count(),0);
  assert.deepEqual(await p.evaluate(()=>[K().coins,K().xp,K().log.length,K().tasks[0].status]),[1e12,0,0,'WAITING_APPROVAL']);
 }));
+
+test('Родительские команды: закрытый кабинет запрещает прямые вызовы, подставленные кнопки и экспорт',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468');
+ await p.evaluate(async()=>{const k=K();k.coins=100;k.tasks=[{id:'gate-task',title:'Рюкзак',coins:10,xp:5,status:'WAITING_APPROVAL'}];k.wishes=[{id:'gate-wish',title:'Книга',price:20}];k.purchases=[{id:'gate-purchase',wishId:'gate-wish',title:'Книга',price:20,status:'BOUGHT'}];k.skills=[{id:'gate-skill',title:'Порядок',stage:'LEARNING',since:dayStr(),status:'ACTIVE'}];k.goals=[{id:'gate-goal',title:'Моя цель',target:3,status:'ACTIVE',created:dayStr()}];k.deco.bought=[{id:'flag_blue',price:10,at:Date.now()}];await save();window.__gateBackup=JSON.parse(buildBackup()).data;ParentAccess.lock();render()});
+ const before=await p.evaluate(()=>JSON.stringify(S)),storage=await storedCopies(p);let downloads=0;p.on('download',()=>downloads++);
+ const result=await p.evaluate(async()=>{
+  const k=K();let exportBlocked=false,restoreBlocked=false;
+  try{buildBackup()}catch{exportBlocked=true}try{await restoreBackup(window.__gateBackup)}catch{restoreBlocked=true}
+  const denied=[approve('gate-task'),reject('gate-task'),del('gate-task'),moveStage(k,'gate-skill',1),setPurchase(k,'gate-purchase','DELIVERED'),setWishHidden(k,'gate-wish',true),refundDeco(k,'flag_blue'),await setPin('1357'),await replaceState(window.__gateBackup)];
+  addSkill(k,'Учёба');addWish(k,'Мяч',50);updateWish(k,'gate-wish','Другой подарок',30);markBackup();await exportBackup();
+  introAct('i_addstarter',{dataset:{id:'kirill'}});onboardAct('ob_next',{dataset:{}});
+  for(const name of ['taskForm','goalForm','wishForm','wishPicker','postponeForm','cancelForm','kidForm','pinForm','reviewDialog'])window[name](name==='taskForm'||name==='goalForm'?{}:'gate-task');
+  for(const act of ['deliver','postpone','cancelp','editwish','hidewish','review','stage','reject','del','deltpl','addgoal','delgoal','delwish','sound','pp','pn','editkid','chpin','shopsw','decorefund','backup','restore','addtask','catalog','addwish','reset','i_open','newpin']){const b=document.createElement('button');b.dataset.act=act;b.dataset.id=act==='delgoal'?'gate-goal':act.includes('wish')?'gate-wish':'gate-task';b.dataset.dir='1';document.body.appendChild(b);b.click();b.remove()}
+  await Store.flush();return{denied,exportBlocked,restoreBlocked,forms:document.querySelectorAll('.modal').length};
+ });
+ assert.ok(result.denied.every(x=>x===false));assert.equal(result.exportBlocked,true);assert.equal(result.restoreBlocked,true);assert.equal(result.forms,0);
+ assert.equal(await p.evaluate(()=>JSON.stringify(S)),before);assert.deepEqual(await storedCopies(p),storage);assert.equal(downloads,0);
+ await p.fill('#pin','2468');await p.click('[data-act=unlock]');await exitIntro(p);
+ assert.equal(await p.evaluate(()=>approve('gate-task')),true);assert.equal(await p.evaluate(()=>K().coins),110,'после настоящего входа родительская команда работает');
+}));
+
+test('Родительские формы: сохранённый обработчик не действует после выхода и повторного входа',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468');
+ const cases=[['taskForm','f-ok'],['goalForm','g-ok'],['kidForm','kf-ok'],['wishForm','w-ok'],['pinForm','cp-ok'],['reviewDialog','rv-ok'],['postponeForm','pp-ok'],['cancelForm','cp-ok'],['confirmRestore','rs-ok']];
+ for(const [name,id] of cases){
+  const result=await p.evaluate(async([name,id])=>{
+   K().coins=100;K().tasks=[{id:'stale-task',title:'Задание',coins:10,xp:5,status:'WAITING_APPROVAL'}];K().purchases=[{id:'stale-purchase',wishId:'w',title:'Книга',price:10,status:'BOUGHT'}];await save();
+   const arg=name==='confirmRestore'?buildBackup():name==='taskForm'||name==='goalForm'?{}:name==='reviewDialog'?'stale-task':name==='wishForm'?undefined:'stale-purchase';window[name](arg);
+   const m=document.querySelector('[data-parent-modal]');if(!m)throw Error('Missing form '+name+' '+JSON.stringify(parseBackup(buildBackup())));const button=m.querySelector('#'+id);if(!button)throw Error('Missing form '+name);
+   for(const input of m.querySelectorAll('input,textarea'))input.value=input.type==='number'?(input.id==='g-n'?'3':'30'):input.classList.contains('pin')?'2468':'Новый текст';
+   const help=m.querySelector('[data-help=INDEPENDENT]');if(help)help.click();
+   const invoke=button.onclick;ParentAccess.lock();const auth=await ParentAccess.enter('2468');if(!auth.ok)throw Error(auth.message);const before=JSON.stringify(S);
+   await invoke.call(button);document.body.appendChild(m);button.click();m.remove();await Store.flush();return before===JSON.stringify(S);
+  },[name,id]);assert.equal(result,true,name+' cannot reuse a revoked session');
+ }
+}));
+
+test('PIN: пауза после пяти ошибок переживает reload, успешный вход возобновляется после паузы',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468');await p.evaluate(()=>{ParentAccess.lock();render()});
+ for(let i=0;i<5;i++)assert.equal((await p.evaluate(()=>ParentAccess.enter('0000'))).ok,false);
+ assert.match((await p.evaluate(()=>ParentAccess.enter('2468'))).message,/Подождите/);
+ await p.reload();await p.waitForFunction(()=>S);await asKirill(p);await p.click('[data-tab=home]');await p.click('[data-act=toparent]');
+ assert.match((await p.evaluate(()=>ParentAccess.enter('2468'))).message,/Подождите/);
+ const now=await p.evaluate(()=>Date.now());await p.clock.setFixedTime(new Date(now+31000));
+ assert.equal((await p.evaluate(()=>ParentAccess.enter('2468'))).ok,true);assert.equal(await p.evaluate(()=>ParentAccess.active()),true);
+}));
+
+test('PIN: запоздалый хеш не создаёт PIN и не открывает кабинет после выхода',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await p.click('[data-tab=home]');await p.click('[data-act=toparent]');
+ const delay=()=>{window.__realSha=sha;sha=async text=>{await new Promise(r=>window.__releaseSha=r);return window.__realSha(text)}};
+ await p.evaluate(delay);await p.evaluate(()=>{window.__pendingPin=ParentAccess.writePin('2468')});await p.waitForFunction(()=>!!window.__releaseSha);
+ await p.evaluate(()=>{ParentAccess.lock();window.__releaseSha()});assert.equal((await p.evaluate(()=>window.__pendingPin)).ok,false);assert.equal(await p.evaluate(()=>S.pin),null);
+ await p.evaluate(()=>{sha=window.__realSha;render()});await p.fill('#pin','2468');await p.click('[data-act=newpin]');await exitIntro(p);
+ await p.evaluate(()=>{ParentAccess.lock();render()});await p.evaluate(delay);await p.evaluate(()=>{window.__pendingPin=ParentAccess.enter('2468')});await p.waitForFunction(()=>!!window.__releaseSha);
+ await p.evaluate(()=>{ParentAccess.lock();window.__releaseSha()});assert.equal((await p.evaluate(()=>window.__pendingPin)).ok,false);assert.equal(await p.evaluate(()=>ParentAccess.active()),false);
+ await p.evaluate(()=>{sha=window.__realSha});
+}));
+
+test('Родительская сессия: бездействие, максимальный срок, hidden и перезапуск требуют нового PIN',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468');let now=await p.evaluate(()=>Date.now());
+ await p.evaluate(()=>taskForm({}));await p.clock.setFixedTime(new Date(now+600001));
+ assert.deepEqual(await p.evaluate(()=>[ParentAccess.active(),document.querySelectorAll('[data-parent-modal]').length]),[false,0]);
+ await p.evaluate(()=>render());assert.equal((await p.evaluate(()=>ParentAccess.enter('2468'))).ok,true);now=await p.evaluate(()=>Date.now());
+ for(let i=1;i<=6;i++){await p.clock.setFixedTime(new Date(now+i*540000));await p.keyboard.press('Shift');assert.equal(await p.evaluate(()=>ParentAccess.active()),true)}
+ await p.clock.setFixedTime(new Date(now+3600001));assert.equal(await p.evaluate(()=>ParentAccess.active()),false,'активность не продлевает часовой предел');
+ await p.evaluate(async()=>{await ParentAccess.enter('2468');Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden});
+ assert.equal(await p.evaluate(()=>ParentAccess.active()),false,'обработчик hidden отзывает сессию');
+ await p.evaluate(()=>ParentAccess.enter('2468'));await s.reopen();assert.equal(await s.page.evaluate(()=>ParentAccess.active()),false);
+}));
+
+
+
+test('Резервная копия: позднее чтение файла не открывает импорт в другой родительской сессии',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468','settings');
+ await p.evaluate(()=>{window.__copyText=buildBackup();const input=document.querySelector('#bk-file');Object.defineProperty(input,'files',{value:[{size:100,text:()=>new Promise(r=>window.__releaseFile=r)}]});input.dispatchEvent(new Event('change',{bubbles:true}))});
+ await p.waitForFunction(()=>!!window.__releaseFile);await p.evaluate(async()=>{ParentAccess.lock();await ParentAccess.enter('2468');window.__releaseFile(window.__copyText)});
+ await p.evaluate(()=>new Promise(r=>setTimeout(r,25)));assert.equal(await p.locator('#rs-ok').count(),0,'старое чтение не переносит право импорта в новую сессию');
+}));
+
+test('Восстановление: новые команды не обгоняют замену данных, выход не открывает кабинет после записи',async()=>session(async s=>{
+ const p=s.page;await asKirill(p);await toParent(p,'2468');
+ const before=await p.evaluate(async()=>{K().tasks=[{id:'replace-task',title:'Задание',coins:10,xp:5,status:'WAITING_APPROVAL'}];await save();const data=JSON.parse(buildBackup()).data;data.kids.kirill.coins=77;
+  const write=Store.write;Store.write=async state=>{await new Promise(r=>window.__releaseRestore=r);return write(state)};window.__restore=restoreBackup(data);return JSON.stringify(S)});
+ assert.equal(await p.evaluate(()=>replacingState),true);
+ assert.deepEqual(await p.evaluate(()=>[approve('replace-task'),submit('replace-task'),equipDeco(K(),'flag_red'),ensureOcc()]),[false,false,false,0]);
+ assert.equal(await p.evaluate(()=>JSON.stringify(S)),before);
+ await p.evaluate(()=>{ParentAccess.lock();window.__releaseRestore()});await p.evaluate(()=>window.__restore);assert.equal(await p.evaluate(()=>ParentAccess.active()),false);
+ assert.equal(await p.evaluate(()=>K().coins),77);await s.reopen();assert.equal(await s.page.evaluate(()=>K().coins),77);assert.equal(await s.page.evaluate(()=>ParentAccess.active()),false);
+}));
+
+test('Запуск: скрытие во время загрузки родительского скрипта не ломает приложение',async()=>{
+ const browser=await chromium.launch({...BROWSER,headless:true}),errors=[];
+ try{const ctx=await browser.newContext({serviceWorkers:'block'}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(String(e)));let release;const gate=new Promise(r=>release=r);
+  await p.route('**/js/parent.js*',async route=>{await gate;await route.continue()});
+  await p.goto(base,{waitUntil:'commit'});await p.waitForFunction(()=>typeof ParentAccess!=='undefined');
+  assert.equal(await p.evaluate(()=>S),null,'страница ещё загружается');
+  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden});
+  release();await p.waitForFunction(()=>S&&S.onb);await p.waitForSelector('[data-act=ob_next]');assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
