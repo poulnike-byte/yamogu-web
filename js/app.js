@@ -22,7 +22,7 @@ const CATALOG=[
 // goals: [{id,title,target(1..7),status:ACTIVE|ARCHIVED,created:'YYYY-MM-DD'}]; log: [{day:'YYYY-MM-DD',title}] — подтверждённые задания (прогресс целей считается из него, как GoalsReader в Android)
 // templates: [{id,title,desc,coins,xp,rec:'daily'|'weekdays',active}] — шаблоны повторяющихся заданий; на каждый день создаётся задание с id «шаблон:дата» (повтор не дублируется)
 // task.date: 'YYYY-MM-DD' (задание на этот день); у старых заданий даты нет — они считаются «на сегодня» всегда
-const blank=()=>({tasks:[],xp:0,coins:0,wishes:[],purchases:[],goals:[],log:[],templates:[],skills:[],rets:[],deco:{bought:[],worn:{}}});
+const blank=()=>({tasks:[],xp:0,coins:0,wishes:[],purchases:[],goals:[],log:[],templates:[],skills:[],rets:[],skippedOccurrences:[],deco:{bought:[],worn:{}}});
 // skills: [{id,title,stage:LEARNING|PRACTICING|INDEPENDENT|HABIT,since,status}]; task/template/goal.skill — id навыка (или нет); log: {day,title,skill,help} (help — как справился: INDEPENDENT|AFTER_REMINDER|SMALL_HELP|TOGETHER|UNKNOWN)
 const GOAL_TEMPLATES=[
  {key:'MORNING_ALONE',title:'Собираться утром без лишних напоминаний',target:5},
@@ -36,18 +36,14 @@ const mondayOf=s=>{const [y,m,d]=s.split('-').map(Number),dt=new Date(y,m-1,d);d
 const addDays=(s,n)=>{const [y,m,d]=s.split('-').map(Number),dt=new Date(y,m-1,d+n);return dayStr(dt)};
 // Сколько подтверждённых заданий в неделе, начинающейся в понедельник mon (строки YYYY-MM-DD сравниваются как текст)
 const weekCount=(k,mon,skill)=>{const sun=addDays(mon,6);return k.log.filter(e=>e.day>=mon&&e.day<=sun&&(!skill||e.skill===skill)).length};
-const isToday=t=>!t.date||t.date===dayStr();
+const isToday=t=>FamilyDomain.isForDay(t,dayStr());
 const todays=k=>k.tasks.filter(isToday);
-const occursOn=(rec,s)=>{const [y,m,d]=s.split('-').map(Number),w=new Date(y,m-1,d).getDay();return rec==='daily'||(rec==='weekdays'&&w>=1&&w<=5)};
+const occursOn=FamilyDomain.occursOn;
 // Создаёт на сегодня задания по активным шаблонам; безопасно вызывать сколько угодно раз. Возвращает, сколько создано.
 function ensureOcc(){
-  if(!Store.canWrite())return 0;
-  const day=dayStr();let n=0;
-  for(const id in S.kids){const k=S.kids[id];
-    k.templates.forEach(tp=>{if(!tp.active||!occursOn(tp.rec,day))return;const oid=tp.id+':'+day;
-      if(k.tasks.some(t=>t.id===oid))return;
-      k.tasks.push({id:oid,tpl:tp.id,date:day,title:tp.title,desc:tp.desc,skill:tp.skill||null,coins:tp.coins,xp:tp.xp,status:'AVAILABLE'});n++})}
-  if(n)save();return n;
+  if(!Store.canWrite())return 0;let count=0;
+  for(const id in S.kids){const k=S.kids[id],result=FamilyDomain.reduceKid(k,'task.materialize',{},dayStr());if(result.ok&&result.changed){Object.assign(k,result.kid);count+=result.value}}
+  if(count)save();return count;
 }
 function goalProgress(k,g){
   const thisMon=mondayOf(dayStr()),done=weekCount(k,thisMon,g.skill);let mon=mondayOf(g.created||thisMon),reached=0,guard=0;
@@ -57,7 +53,7 @@ function goalProgress(k,g){
 const freshIntro=()=>({step:0,done:false,family:{},wish:{},wk:null,draft:null});
 function normalize(s){
   s.intro=s.intro||freshIntro();
-  for(const id in s.kids){const k=s.kids[id];k.wishes=k.wishes||[];k.purchases=k.purchases||[];k.goals=k.goals||[];k.log=k.log||[];k.templates=k.templates||[];k.skills=k.skills||[];k.rets=k.rets||[];k.deco=k.deco||{bought:[],worn:{}};
+  for(const id in s.kids){const k=s.kids[id];k.wishes=k.wishes||[];k.purchases=k.purchases||[];k.goals=k.goals||[];k.log=k.log||[];k.templates=k.templates||[];k.skills=k.skills||[];k.rets=k.rets||[];k.skippedOccurrences=k.skippedOccurrences||[];k.deco=k.deco||{bought:[],worn:{}};
     (k.spent||[]).forEach(p=>k.purchases.push({id:uid(),wishId:'',title:p.title,price:p.price,status:'DELIVERED'}));delete k.spent}
   s.onb=s.onb||freshOnb(s);   // первый запуск: онбординг ребёнка, если данных на устройстве ещё нет
   return s;
@@ -71,8 +67,8 @@ function load(){
 }
 let S=null;   // заполняется после Store.init() в конце файла
 // Свободный баланс = заработано − цена каждой не отменённой покупки (как WishStore.available)
-const held=k=>k.purchases.filter(p=>p.status!=='CANCELLED').reduce((a,p)=>a+p.price,0)+decoSpent(k);   // + монеты, потраченные на украшения карты
-const avail=k=>Math.max(0,k.coins-held(k));
+const held=FamilyDomain.held;
+const avail=FamilyDomain.available;
 const openPurchase=(k,wishId)=>k.purchases.find(p=>p.wishId===wishId&&(p.status==='BOUGHT'||p.status==='POSTPONED'));
 const save=()=>{S._t=Date.now();return Store.write(S)};
 let replacingState=false;
@@ -85,12 +81,15 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const K=()=>S.kids[S.cur], kinfo=()=>KIDS.find(k=>k.id===S.cur);
 
 // ---- Правила (как TaskRepositoryRules.kt) ----
-function submit(id){const t=K().tasks.find(x=>x.id===id&&x.status==='AVAILABLE');if(t){t.status='WAITING_APPROVAL';t.sub=dayStr();save()}}
-function reject(id){const k=K(),t=k.tasks.find(x=>x.id===id&&x.status==='WAITING_APPROVAL');if(t){t.status='AVAILABLE';k.rets.push({day:dayStr(),title:t.title});save()}}   // rets — журнал возвратов на доработку (для отчёта)
-function approve(id,help){const k=K(),t=k.tasks.find(x=>x.id===id&&x.status==='WAITING_APPROVAL');if(!t)return; // награда ровно один раз
-  t.status='COMPLETED';k.xp+=t.xp;k.coins+=t.coins;k.log.push({day:dayStr(),title:t.title,skill:t.skill||null,help:help||'UNKNOWN'});
-  const td=todays(k);if(td.length&&td.every(x=>x.status==='COMPLETED'))k.summit=true;/* дошёл до вершины: все задания дня подтверждены */save()}
-function del(id){const k=K(),i=k.tasks.findIndex(x=>x.id===id&&x.status==='AVAILABLE');if(i>=0){k.tasks.splice(i,1);save()}}
+function applyKidRule(k,type,payload,operationId=uid()){
+  if(!Store.canWrite())return{ok:false,code:'READ_ONLY'};
+  const result=FamilyDomain.reduceKid(k,type,payload,dayStr(),operationId);
+  if(result.ok&&result.changed){Object.assign(k,result.kid);save()}return result;
+}
+function submit(id){return applyKidRule(K(),'task.submit',{id}).ok}
+function reject(id){return applyKidRule(K(),'task.return',{id}).ok}
+function approve(id,help){return applyKidRule(K(),'task.approve',{id,help:help||'UNKNOWN'}).ok}
+function del(id){return applyKidRule(K(),'task.skip',{id}).ok}
 
 // ---- PIN (соль + SHA-256) ----
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -441,8 +440,8 @@ document.addEventListener('click',async e=>{
   else if(act==='stage'){moveStage(K(),id,Number(b.dataset.dir))}
   else if(act==='reject'){reject(id)}
   else if(act==='del'){del(id)}
-  else if(act==='deltpl'){const k=K(),x=k.templates.find(q=>q.id===id);   // остановить повтор: завтрашних заданий не будет, сегодняшнее невыполненное убирается; история остаётся
-    if(x){x.active=false;k.tasks=k.tasks.filter(t=>!(t.tpl===id&&t.status==='AVAILABLE'));save();toast('Повтор остановлен')}}
+  else if(act==='deltpl'){const k=K(),x=k.templates.find(q=>q.id===id);   // остановить будущие повторы; уже созданные задания и история остаются
+    if(x&&applyKidRule(k,'template.stop',{id}).ok)toast('Новые повторы остановлены. Текущие задания сохранены.')}
   else if(act==='addgoal'){return goalForm({})}
   else if(act==='delgoal'){const g=K().goals.find(x=>x.id===id);if(g){g.status='ARCHIVED';save();toast('Цель убрана')}}   // архив: история недель сохраняется
   else if(act==='delwish'){const k=K();k.wishes=k.wishes.filter(x=>x.id!==id);if(k.goal===id)k.goal=null;save()}

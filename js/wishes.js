@@ -15,20 +15,15 @@ const goalWish=k=>k.wishes.find(w=>w.id===k.goal&&!w.hidden);
 const waitDays=p=>Math.max(0,daysBetween(p.at||dayStr(),dayStr()));
 
 // ---- правила ----
-function buyWish(k,id){
-  const w=k.wishes.find(x=>x.id===id);if(!w)return'NOT_FOUND';if(w.hidden)return'HIDDEN';
-  if(!Number.isSafeInteger(w.price)||w.price<1||w.price>WISH_MAX)return'INVALID_PRICE';
-  if(openPurchase(k,id))return'ALREADY_OPEN';if(avail(k)<w.price)return'NOT_ENOUGH';
-  k.purchases.push({id:uid(),wishId:w.id,title:w.title,price:w.price,status:'BOUGHT',note:'',at:dayStr()});save();return'OK';
-}
-function setPurchase(k,id,to,note){const p=k.purchases.find(x=>x.id===id);if(!p||!isOpenP(p)||!['POSTPONED','DELIVERED','CANCELLED'].includes(to))return false;p.status=to;if(note!==undefined)p.note=note;save();return true}
+function buyWish(k,id){return applyKidRule(k,'wish.reserve',{id}).code}
+function setPurchase(k,id,to,note){return applyKidRule(k,'purchase.transition',{id,to,...(note===undefined?{}:{note})}).ok}
 function validWish(title,price){title=typeof title==='string'?title.trim():'';
   if(title.length<2||title.length>60)return'Название от 2 до 60 символов';
   if(!Number.isSafeInteger(price)||!(price>=WISH_MIN&&price<=WISH_MAX))return`Цена от ${WISH_MIN} до ${WISH_MAX}`;return''}
-function addWish(k,title,price){const e=validWish(title,price);if(e)return e;k.wishes.push({id:uid(),title:title.trim(),price:Math.round(price),hidden:false});save();return''}
-function updateWish(k,id,title,price){const w=k.wishes.find(x=>x.id===id);if(!w)return'Желание не найдено';const e=validWish(title,price);if(e)return e;w.title=title.trim();w.price=Math.round(price);save();return''}
-function setWishHidden(k,id,hidden){const w=k.wishes.find(x=>x.id===id);if(!w)return;w.hidden=hidden;if(hidden&&k.goal===id)k.goal=null;save()}
-function setGoal(k,id){const w=k.wishes.find(x=>x.id===id&&!x.hidden);if(!w)return;k.goal=k.goal===id?null:id;save()}   // нажать ещё раз — убрать цель
+function addWish(k,title,price){const e=validWish(title,price);if(e)return e;const result=applyKidRule(k,'wish.create',{title,price});return result.ok?'':'Не удалось добавить желание'}
+function updateWish(k,id,title,price){if(!k.wishes.some(w=>w.id===id))return'Желание не найдено';const e=validWish(title,price);if(e)return e;return applyKidRule(k,'wish.update',{id,title,price}).ok?'':'Не удалось изменить желание'}
+function setWishHidden(k,id,hidden){return applyKidRule(k,'wish.hide',{id,hidden}).ok}
+function setGoal(k,id){return applyKidRule(k,'wish.goal',{id}).ok}
 
 // ---- ребёнок ----
 function viewRewards(){
