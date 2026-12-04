@@ -9,7 +9,7 @@ const tile=(page,img,title,note,i)=>`<div class="task c${i%5}" data-act="pp" dat
 function viewParent(){
   if(!ParentAccess.active()){
     return `<div class="top"><div class="hello"><b>Кабинет родителя</b></div></div><div class="card"><p style="margin-top:0">${S.pin?'Введите PIN, чтобы продолжить.':'Придумайте PIN из 4–6 цифр. Он закрывает доступ к родительским действиям в приложении.'}</p>
-    <input id="pin" class="pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off">
+    <label for="pin">Родительский PIN (4–6 цифр)</label><input id="pin" class="pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off">
     <button class="btn full" data-act="${S.pin?'unlock':'newpin'}">${S.pin?'Войти':'Установить PIN'}</button>${S.pin?'<button class="btn sm soft" data-act="forgot" style="margin-top:12px">Забыли PIN?</button>':''}</div>`;
   }
   if(introOpen)return introView();
@@ -77,17 +77,17 @@ function pageSettings(k){
 function kidForm(){
   if(!ParentAccess.require())return;
   const k=K(),ages=obAges(S.cur);
-  const m=parentModal(`<h3>Имя и возраст</h3><label>Имя</label><input id="kf-n" maxlength="${OB_NAME_MAX}" value="${esc(k.name||'')}" placeholder="${KID_DEF[S.cur]}"><label>Возраст</label><select id="kf-a"><option value="">Не указан</option>${ages.map(x=>`<option value="${x}" ${k.age===x?'selected':''}>${ageT(x)}</option>`).join('')}</select><button class="btn full" id="kf-ok">Сохранить</button>`);
+  const m=parentModal(`<h3>Имя и возраст</h3><label for="kf-n">Имя</label><input id="kf-n" maxlength="${OB_NAME_MAX}" value="${esc(k.name||'')}" placeholder="${KID_DEF[S.cur]}"><label for="kf-a">Возраст</label><select id="kf-a"><option value="">Не указан</option>${ages.map(x=>`<option value="${x}" ${k.age===x?'selected':''}>${ageT(x)}</option>`).join('')}</select><button class="btn full" id="kf-ok">Сохранить</button>`);
   m.querySelector('#kf-ok').onclick=()=>{if(!parentFormValid(m))return;const nm=m.querySelector('#kf-n').value.trim().slice(0,OB_NAME_MAX),a=Number(m.querySelector('#kf-a').value);
     if(nm)k.name=nm;else delete k.name;if(a)k.age=a;else delete k.age;save();m.remove();toast('Сохранено');render()};
 }
 function pinForm(){
   if(!ParentAccess.require())return;
-  const m=parentModal('<h3>Сменить PIN</h3><label>Текущий PIN</label><input id="cp-o" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label>Новый PIN (4–6 цифр)</label><input id="cp-n" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label>Новый PIN ещё раз</label><input id="cp-n2" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button class="btn full" id="cp-ok">Сменить PIN</button>');
+  const m=parentModal('<h3>Сменить PIN</h3><label for="cp-o">Текущий PIN</label><input id="cp-o" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label for="cp-n">Новый PIN (4–6 цифр)</label><input id="cp-n" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label for="cp-n2">Новый PIN ещё раз</label><input id="cp-n2" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button class="btn full" id="cp-ok">Сменить PIN</button>');
   m.querySelector('#cp-ok').onclick=async()=>{if(!parentFormValid(m)||m.dataset.busy)return;const o=m.querySelector('#cp-o').value,n=m.querySelector('#cp-n').value,n2=m.querySelector('#cp-n2').value;
-    if(!/^\d{4,6}$/.test(n))return toast('PIN: 4–6 цифр');
-    if(n!==n2)return toast('Новый PIN не совпадает');
-    m.dataset.busy='1';const result=await ParentAccess.writePin(n,o);delete m.dataset.busy;if(!result.ok)return toast(result.message,true);m.remove();toast('PIN изменён. Запомните новый PIN.')};
+    if(!/^\d{4,6}$/.test(n))return LegacyA11y.error(m,['cp-n'],'PIN: 4–6 цифр');
+    if(n!==n2)return LegacyA11y.error(m,['cp-n2'],'Новый PIN не совпадает');
+    m.dataset.busy='1';const result=await ParentAccess.writePin(n,o);delete m.dataset.busy;if(!result.ok)return LegacyA11y.error(m,result.message==='Неверный PIN'?['cp-o']:[],result.message);m.remove();toast('PIN изменён. Запомните новый PIN.')};
 }
 function helpDialog(){
   if(!ParentAccess.require())return;

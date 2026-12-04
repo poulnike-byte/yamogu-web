@@ -80,8 +80,8 @@ function parentWishesBlock(k){
 }
 function wishForm(w,pre){
   if(!ParentAccess.require())return;
-  const m=parentModal(`<h3>${w?'Изменить желание':'Новое желание'}</h3><label>Название</label><input id="w-t" maxlength="60" value="${esc(w?w.title:pre?pre[0]:'')}"><label>Цена в монетах (${WISH_MIN}–${WISH_MAX})</label><input id="w-p" type="number" inputmode="numeric" value="${w?w.price:pre?pre[1]:''}"><button class="btn full" id="w-ok">Сохранить</button>`);
-  m.querySelector('#w-ok').onclick=()=>{if(!parentFormValid(m))return;const t=m.querySelector('#w-t').value,p=parseInt(m.querySelector('#w-p').value)||0,e=w?updateWish(K(),w.id,t,p):addWish(K(),t,p);if(e)return toast(e);m.remove();render()};
+  const m=parentModal(`<h3>${w?'Изменить желание':'Новое желание'}</h3><label for="w-t">Название</label><input id="w-t" maxlength="60" value="${esc(w?w.title:pre?pre[0]:'')}"><label for="w-p">Цена в монетах (${WISH_MIN}–${WISH_MAX})</label><input id="w-p" type="number" inputmode="numeric" value="${w?w.price:pre?pre[1]:''}"><button class="btn full" id="w-ok">Сохранить</button>`);
+  m.querySelector('#w-ok').onclick=()=>{if(!parentFormValid(m))return;const t=m.querySelector('#w-t').value,p=parseInt(m.querySelector('#w-p').value)||0,e=w?updateWish(K(),w.id,t,p):addWish(K(),t,p);if(e)return LegacyA11y.error(m,t.trim().length<2||t.trim().length>60?['w-t']:!Number.isSafeInteger(p)||p<WISH_MIN||p>WISH_MAX?['w-p']:[],e);m.remove();render()};
 }
 function wishPicker(){
   if(!ParentAccess.require())return;
@@ -90,7 +90,7 @@ function wishPicker(){
 }
 function postponeForm(id){
   if(!ParentAccess.require())return;
-  const m=parentModal('<h3>Отложить выдачу</h3><label>Причина, например: пойдём в субботу</label><input id="pp-n" maxlength="80"><button class="btn full" id="pp-ok">Отложить</button>');
+  const m=parentModal('<h3>Отложить выдачу</h3><label for="pp-n">Причина, например: пойдём в субботу</label><input id="pp-n" maxlength="80"><button class="btn full" id="pp-ok">Отложить</button>');
   m.querySelector('#pp-ok').onclick=()=>{if(!parentFormValid(m))return;setPurchase(K(),id,'POSTPONED',m.querySelector('#pp-n').value.trim().slice(0,80));m.remove();toast('Отложено');render()};
 }
 function cancelForm(id){
