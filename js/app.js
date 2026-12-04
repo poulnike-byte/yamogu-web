@@ -73,7 +73,12 @@ let S=null;   // заполняется после Store.init() в конце ф
 const held=k=>k.purchases.filter(p=>p.status!=='CANCELLED').reduce((a,p)=>a+p.price,0)+decoSpent(k);   // + монеты, потраченные на украшения карты
 const avail=k=>Math.max(0,k.coins-held(k));
 const openPurchase=(k,wishId)=>k.purchases.find(p=>p.wishId===wishId&&(p.status==='BOUGHT'||p.status==='POSTPONED'));
-const save=()=>{S._t=Date.now();Store.write(S)};
+const save=()=>{S._t=Date.now();return Store.write(S)};
+let replacingState=false;
+async function replaceState(next){
+  if(replacingState)return false;replacingState=true;
+  try{const result=await Store.write(next);if(!result.ok)return false;S=next;applyNames();return true}finally{replacingState=false}
+}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const K=()=>S.kids[S.cur], kinfo=()=>KIDS.find(k=>k.id===S.cur);
@@ -88,7 +93,7 @@ function del(id){const k=K(),i=k.tasks.findIndex(x=>x.id===id&&x.status==='AVAIL
 
 // ---- PIN (соль + SHA-256) ----
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function setPin(p){const salt=uid();S.pin={salt,hash:await sha(salt+p)};save()}
+async function setPin(p){const salt=uid(),previous=S.pin;S.pin={salt,hash:await sha(salt+p)};const result=await save();if(!result.ok&&previous)S.pin=previous;return result.ok}
 async function checkPin(p){return !!S.pin&&await sha(S.pin.salt+p)===S.pin.hash}
 
 // ================= «Знакомство родителя» (порт ParentIntro.kt) =================
@@ -193,7 +198,7 @@ const intro=()=>S.intro;
 const kidName=()=>(KIDS.find(k=>k.id===intro().wk)||{name:''}).name;
 function introView(){
   const I=intro(),st=I.step;let h='',back=st>0&&st!==FIN,nextLbl='Далее',next=true,body='';
-  const title=(t,s=25)=>`<h2 style="font-size:${s}px;margin:6px 0 10px">${t}</h2>`,p=(t,c='')=>`<p class="ip ${c}">${t}</p>`;
+  const title=(t,s=25)=>`<h2 style="font-size:${s}px;margin:6px 0 10px">${esc(t)}</h2>`,p=(t,c='')=>`<p class="ip ${c}">${esc(t)}</p>`;
   const prog=`<div class="bar"><i style="width:${Math.round(100*st/FIN)}%"></i></div>`;
   if(st===0){body=title('Давайте познакомимся с вашей семьёй')+p('Сборы, напоминания и домашние дела не всегда идут легко, и это знакомо многим родителям. Ответьте на несколько вопросов: мы предложим небольшое первое дело и удобную подсказку.')+p('Если не хочется отвечать на какой-то вопрос, выберите «Не хочу отвечать». Это нормально и ничего не ухудшает.','muted');nextLbl='Начать'}
   else if(st>=FAM_FIRST&&st<FAM_RES){const q=familyQ(st-1,I.family);body=qView(q,I.family,`Семья · вопрос ${st} из 7`);next=answered(q,I.family);if(st===7)nextLbl='Показать результат'}
@@ -201,14 +206,14 @@ function introView(){
     body=title('Предлагаем начать с одного дела')+`<div class="card c0"><h3>${esc(r.task)}</h3><div class="small">Готово, когда: ${esc(r.ready)}.</div></div><h3 style="margin:12px 0 6px">Две подсказки для вас</h3>`+
     r.hints.map(x=>`<div class="card"><b>${esc(x.t)}</b><div class="small">${esc(x.w)}</div></div>`).join('')+
     p('Это идея, а не диагноз. Вы знаете своего ребёнка лучше всех. Задание можно изменить как угодно.','muted')+
-    `<div class="row">${KIDS.map(k=>`<button class="btn sm soft" data-act="i_addstarter" data-id="${k.id}">Добавить задание: ${k.name}</button>`).join('')}</div>`}
+    `<div class="row">${KIDS.map(k=>`<button class="btn sm soft" data-act="i_addstarter" data-id="${k.id}">Добавить задание: ${esc(k.name)}</button>`).join('')}</div>`}
   else if(st===GRAT){body=title('Как мы будем благодарить вашего ребёнка',24)+
     p('Самостоятельность растёт из ощущения «я могу». Детям очень важно, чтобы их старание заметили. Поэтому в «ЯмогУ!» мы не наказываем и не отнимаем заработанное. Мы благодарим за дело, сделанное вовремя и аккуратно.')+
     p('За каждое подтверждённое вами дело ребёнок получает виртуальные монеты. Их можно потратить в магазине, который мы создадим вместе с вами: в нём будут базовые подарки и ваши подарки, то, о чём вы знаете лучше всех.')+
     `<h3 style="margin:12px 0 6px">Три правила благодарности</h3>`+
     [['Замечайте усилие.','«Ты сам собрал портфель», а не просто «ты молодец».'],['Подарок — это «спасибо», а не торг.','Не говорите «если не сделаешь, не получишь». Ничего не отнимаем.'],['Договаривайтесь вместе.','Пусть ребёнок сам выбирает, за что копить. Тогда цель его, а не ваша.']].map((x,i)=>`<div class="card"><b>${i+1}. ${x[0]}</b><div class="small">${x[1]}</div></div>`).join('')}
   else if(st===WISH_INTRO){body=title('Желания вашего ребёнка')+p('Вы знаете своего ребёнка лучше всех. Ответьте на несколько вопросов: мы предложим желания, а вы решите, что оставить.')+p('Лучше всего задавать эти вопросы самому ребёнку: что бы он выбрал? Не торопитесь. Если не знаете, выберите «Пока не знаю».','muted')+
-    `<h3 style="margin:12px 0 6px">Для кого заполняем?</h3><div class="kids">${KIDS.map(k=>`<button class="kid ${I.wk===k.id?'on':''}" data-act="i_wk" data-id="${k.id}"><img src="${k.img}" alt="">${k.name}</button>`).join('')}</div>`;next=!!I.wk}
+    `<h3 style="margin:12px 0 6px">Для кого заполняем?</h3><div class="kids">${KIDS.map(k=>`<button class="kid ${I.wk===k.id?'on':''}" data-act="i_wk" data-id="${k.id}"><img src="${k.img}" alt="">${esc(k.name)}</button>`).join('')}</div>`;next=!!I.wk}
   else if(st>=WISH_FIRST&&st<TABLE){const q=wishQ(st-WISH_FIRST),A=I.wish[I.wk]=I.wish[I.wk]||{};body=qView(q,A,`Желания: ${kidName()} · вопрос ${st-WISH_FIRST+1} из 10`);next=answered(q,A);if(st===TABLE-1)nextLbl='Собрать таблицу'}
   else if(st===TABLE){const D=I.draft||[],n=D.filter(r=>r.on).length;
     body=title('Таблица желаний: '+kidName(),22)+p(`Мы предложили желания по вашим ответам. Оставьте нужные, поменяйте цену, добавьте своё. Ориентир: около ${DAILY} монет в день.`,'muted')+
@@ -223,7 +228,7 @@ function introView(){
 }
 function qView(q,A,head){
   const sel=A[q.id]||[],none=sel.includes(NONE),at=afterText(q,sel);
-  let h=`<div class="small" style="font-weight:800">${head}</div><h2 style="font-size:21px;margin:6px 0 8px">${esc(q.t)}</h2>`;
+  let h=`<div class="small" style="font-weight:800">${esc(head)}</div><h2 style="font-size:21px;margin:6px 0 8px">${esc(q.t)}</h2>`;
   if(q.hint)h+=`<p class="ip muted">${esc(q.hint)}</p>`;
   if(q.ask)h+=`<div class="card c3 small"><b>${esc(q.ask)}</b></div>`;
   if(q.free)h+=`<input id="free" data-free="${q.id}" maxlength="60" placeholder="Например: собака, велосипед, поездка к бабушке" value="${esc((A[q.id+TXT]||[''])[0])}">`;
@@ -261,9 +266,12 @@ let introOpen=false;
 // ---- UI ----
 let tab=(/#tab=(home|goals|route|progress|wishes|parent)/.exec(location.hash)||[])[1]||'route',unlocked=false;   // вкладки: home, goals, route, progress, wishes (+ parent: вход с «Главной»)
 const $app=document.getElementById('app');
-function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)}
+function toast(m,immediate=false){
+  const show=()=>{const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)};
+  if(!immediate&&Store.status().pending){Store.flush().then(r=>{if(r.ok)show()});return}show();
+}
 function modal(html){const m=document.createElement('div');m.className='modal';m.innerHTML='<div class="sheet">'+html+'</div>';
-  m.addEventListener('click',e=>{if(e.target===m)m.remove()});document.body.appendChild(m);return m}
+  m.addEventListener('click',e=>{if(e.target===m&&!m.dataset.busy)m.remove()});document.body.appendChild(m);return m}
 const rew=t=>`<span>${I.star} ${t.xp} XP</span><span>${I.coin} ${t.coins}</span>`;
 
 let tabChanged=false,routeFocus=true;   // при входе на «Маршрут» центрировать экран на текущем узле (как в Android)
@@ -277,7 +285,7 @@ function render(){
   if(!S.onb.done){$app.innerHTML=onboardView();return}
   if(!S.cur){
     $app.innerHTML=`<main class="welcome"><img class="logo" src="img/ref_logo.png" alt="ЯмогУ!"><p>Я учусь. Я пробую. Я могу!</p>
-    <h2>Кто сегодня играет?</h2>${homeHint()}<div class="pick">${KIDS.map(k=>`<button class="${k.cls}" data-act="who" data-id="${k.id}"><img src="${k.img}" alt="">${k.name}</button>`).join('')}</div></main>`;
+    <h2>Кто сегодня играет?</h2>${homeHint()}<div class="pick">${KIDS.map(k=>`<button class="${k.cls}" data-act="who" data-id="${k.id}"><img src="${k.img}" alt="">${esc(k.name)}</button>`).join('')}</div></main>`;
     return;
   }
   const nav=(id,ic,l,lab)=>`<button data-tab="${id}" class="${tab===id?'on':''}" aria-label="${lab||l}${tab===id?', выбрано':''}">${navIcon(ic,tab===id)}${l}</button>`;
@@ -300,7 +308,7 @@ const navIcon=(ic,on)=>ic==='cart'
   :ic==='check'?`<img src="img/ref_stat_check.png" alt="" style="${on?'':'filter:grayscale(1);opacity:.55'}">`
   :`<img src="img/ref_nav_${ic}${on?'':'_off'}.png" alt="">`;
 function topbar(title){const ki=kinfo();return `<div class="top"><div class="ava"><img src="${ki.img}" alt=""></div>
-  <div class="hello">${title}<b>${ki.name}!</b></div><button class="gear" data-act="switch" title="Сменить ребёнка">${ico('sync-outline')}</button></div>`}
+  <div class="hello">${title}<b>${esc(ki.name)}!</b></div><button class="gear" data-act="switch" title="Сменить ребёнка">${ico('sync-outline')}</button></div>`}
 
 function viewTasks(){
   const k=K(),ki=kinfo(),lvl=Math.floor(k.xp/200)+1,inLvl=k.xp%200;
@@ -330,7 +338,7 @@ function viewGoals(){
 }
 // Родитель: цели ребёнка (шаблоны + своя), максимум 10 активных, название 3–60, цель 1–7 (как GoalService)
 function goalForm(pre){
-  const k=K(),m=modal(`<h3>Цель на неделю: ${kinfo().name}</h3>
+  const k=K(),m=modal(`<h3>Цель на неделю: ${esc(kinfo().name)}</h3>
    <div class="row" style="margin-bottom:10px">${GOAL_TEMPLATES.map((t,i)=>`<button class="btn sm soft" data-tpl="${i}">${esc(t.title)}</button>`).join('')}</div>
    <label>Название</label><input id="g-t" maxlength="60" value="${esc(pre.title||'')}"><label>Навык (какие задания считаются)</label>${skillSelect(k,'g-s',true,'Любые задания')}
    <label>Сколько подтверждённых заданий в неделю (1–7)</label><input id="g-n" type="number" inputmode="numeric" value="${pre.target||5}">
@@ -383,7 +391,7 @@ function viewProgress(){
 }
 
 function taskForm(pre){
-  const m=modal(`<h3>Новое задание для ${kinfo().name}</h3><label>Название</label><input id="f-t" value="${esc(pre.t||'')}">
+  const m=modal(`<h3>Новое задание для ${esc(kinfo().name)}</h3><label>Название</label><input id="f-t" value="${esc(pre.t||'')}">
    <label>Описание / шаги</label><textarea id="f-d" rows="3">${esc(pre.d||'')}</textarea>
    <div class="grid"><div><label>Монеты</label><input id="f-c" type="number" inputmode="numeric" value="${pre.c??10}"></div>
    <div><label>XP</label><input id="f-x" type="number" inputmode="numeric" value="${pre.x??10}"></div></div>
@@ -403,6 +411,7 @@ function taskForm(pre){
 }
 
 document.addEventListener('click',async e=>{
+  if(replacingState)return;
   const tb=e.target.closest('[data-tab]');
   if(tb){tab=tb.dataset.tab;tabChanged=true;routeFocus=true;if(tab!=='parent'){unlocked=false;introOpen=false}parentPage='hub';wishPage='main';return render()}
   const b=e.target.closest('[data-act]');if(!b)return;
@@ -423,7 +432,7 @@ document.addEventListener('click',async e=>{
   else if(act.startsWith('ob_')){onboardAct(act,b)}
   else if(act==='i_open'){introOpen=true}
   else if(act.startsWith('i_')){introAct(act,b)}
-  else if(act==='newpin'){const p=pinVal();if(!/^\d{4,6}$/.test(p))return toast('PIN: 4–6 цифр');await setPin(p);unlocked=true;parentPage='hub';introOpen=!S.intro.done}
+  else if(act==='newpin'){const p=pinVal();if(!/^\d{4,6}$/.test(p))return toast('PIN: 4–6 цифр');const stored=await setPin(p);unlocked=true;if(!stored)toast('PIN пока только в памяти. Сохраните копию или повторите запись до закрытия приложения.',true);parentPage='hub';introOpen=!S.intro.done}
   else if(act==='unlock'){if(await checkPin(pinVal())){unlocked=true;parentPage='hub';introOpen=!S.intro.done}else return toast('Неверный PIN')}
   else if(act==='range'){reportRange=id==='4w'?'4w':'week'}
   else if(act==='review'){return reviewDialog(id)}
@@ -457,14 +466,15 @@ document.addEventListener('click',async e=>{
   else if(act==='forgot'){
     const m=modal('<h3>Забыли PIN?</h3><p class="ip">PIN нельзя восстановить. Чтобы задать новый, придётся <b>удалить все данные на этом устройстве</b>: задания, монеты, желания, ответы знакомства и сам PIN. Это нельзя отменить.</p><label>Для подтверждения напишите слово УДАЛИТЬ</label><input id="fg-w" autocomplete="off" autocapitalize="characters"><button class="btn full red" id="fg-ok">Удалить всё и задать новый PIN</button><button class="btn full soft" id="fg-no" style="margin-top:8px">Отмена</button>');
     m.querySelector('#fg-no').onclick=()=>m.remove();
-    m.querySelector('#fg-ok').onclick=()=>{ if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
-      const keep=S.hintHome,cur=S.cur; S=normalize({kids:{kirill:blank(),vika:blank()},cur:cur,pin:null}); if(keep)S.hintHome=keep; save(); Store.flush(); unlocked=false; introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
+    m.querySelector('#fg-ok').onclick=async()=>{ if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
+      const keep=S.hintHome,cur=S.cur,next=normalize({kids:{kirill:blank(),vika:blank()},cur:cur,pin:null});if(keep)next.hintHome=keep;
+      m.dataset.busy='1';const ok=await replaceState(next);delete m.dataset.busy;if(!ok)return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true); unlocked=false; introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
     return;
   }
-  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){S=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});save();unlocked=false;introOpen=false}else return}
+  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){const next=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});if(!await replaceState(next))return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true);unlocked=false;introOpen=false}else return}
   render();
 });
-document.addEventListener('input',e=>{const t=e.target;
+document.addEventListener('input',e=>{if(replacingState)return;const t=e.target;
   if(t.dataset&&t.dataset.free){const A=ansOf(t.dataset.free);A[t.dataset.free+TXT]=[t.value];A[t.dataset.free]=A[t.dataset.free]&&A[t.dataset.free][0]===NONE?[]:A[t.dataset.free]||[];save();
     const nb=document.querySelector('[data-act="i_next"]');if(nb)nb.disabled=!answered(qOf(t.dataset.free),A)}
   else if(t.dataset&&t.dataset.price!==undefined){intro().draft[Number(t.dataset.price)].price=parseInt(t.value)||0;save()}});

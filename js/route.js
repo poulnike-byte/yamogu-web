@@ -87,7 +87,7 @@ function viewRoute(){
   const allDone=n>0&&nodes.every(x=>x.state==='DONE');
   const doneN=nodes.filter(x=>x.state==='DONE').length;
   const head=`<div class="top"><button class="gear" data-act="switch" title="Сменить ребёнка">‹</button>
-    <div class="hello"><b>Мой маршрут</b>${ki.name} · сделано ${doneN} из ${n}</div>
+    <div class="hello"><b>Мой маршрут</b>${esc(ki.name)} · сделано ${doneN} из ${n}</div>
     <div class="wallet"><img src="img/skill_money.png" alt="">${avail(k)}</div></div>`;
   if(!n)return `<div class="routepage">${head}<div class="spacer"></div><div class="card"><b>На сегодня заданий пока нет</b><p class="muted" style="margin:4px 0 0">Попроси родителя добавить первое задание.</p></div>
     <button class="btn full" data-act="toparent">Добавить задачу</button></div>`;
