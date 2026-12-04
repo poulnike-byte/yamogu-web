@@ -40,7 +40,7 @@ async function session(fn) {
   let cur = await open();
   const api = {
     get page() { return cur.page; },
-    reopen: async () => { await cur.page.waitForTimeout(700); await cur.ctx.close(); cur = await open(); },
+    reopen: async () => { await cur.page.evaluate(() => Store.flush()); await cur.ctx.close(); cur = await open(); },
   };
   try { await fn(api); } finally { await cur.ctx.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); }
 }
@@ -320,14 +320,14 @@ test('Резервная копия: сохранить в файл, восст�
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=backup]')]);
   assert.match(dl.suggestedFilename(), /^yamogu-backup-\d{4}-\d{2}-\d{2}\.json$/);
   const saved = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); assert.equal(saved.data.kids.kirill.name, 'Кирюша');
-  assert.ok(await p.isVisible('text=Последняя копия:'), 'видна дата последней копии');
+  assert.ok(await p.isVisible('text=Последний экспорт:'), 'видна дата последней копии');
   // портим данные и восстанавливаем из файла через интерфейс
   await p.evaluate(() => { K().coins = 0; K().tasks = []; K().name = 'Другое'; save(); render(); });
   const file = path.join(os.tmpdir(), 'yamogu-restore-test.json'); fs.writeFileSync(file, text);
   await p.setInputFiles('#bk-file', file);
   assert.ok(await p.isVisible('text=Восстановить данные?')); assert.ok(await p.isVisible('text=Кирилл: 1 задание, монет 77'));
   await p.click('#rs-no'); assert.equal(await p.evaluate(() => K().coins), 0, '«Отмена» ничего не меняет');
-  await p.setInputFiles('#bk-file', file); await p.click('#rs-ok');
+  await p.setInputFiles('#bk-file', file); await p.click('#rs-ok'); await p.waitForSelector('#rs-ok', { state: 'detached' });
   assert.deepEqual(await p.evaluate(() => [K().coins, K().tasks.length, K().name, !!S.pin]), [77, 1, 'Кирюша', true], 'данные вернулись, PIN этого телефона остался');
   // плохие файлы
   for (const bad of ['не json', '{"app":"other","data":{}}', '{"app":"yamogu-web","format":1,"data":{"kids":{}}}', '{"app":"yamogu-web","format":99,"data":{}}']) {
@@ -383,7 +383,7 @@ test('Безопасный импорт: повреждённый файл не 
     assert.equal(await p.locator('#rs-ok,#backup-injected').count(),0);
     assert.equal(await p.evaluate(()=>K().coins),57);
   }
-  assert.equal(await p.evaluate(()=>{const original=S;const before=JSON.stringify(S);try{const bad=JSON.parse(buildBackup()).data;bad.kids.vika.log={};restoreBackup(bad)}catch{}return S===original&&JSON.stringify(S)===before}),true,'прямой вызов тоже проверяет данные до подмены S');
+  assert.equal(await p.evaluate(async()=>{const original=S;const before=JSON.stringify(S);try{const bad=JSON.parse(buildBackup()).data;bad.kids.vika.log={};await restoreBackup(bad)}catch{}return S===original&&JSON.stringify(S)===before}),true,'прямой вызов тоже проверяет данные до подмены S');
   await s.reopen();await asKirill(s.page);assert.equal(await s.page.evaluate(()=>K().coins),57,'прежние данные пережили перезапуск');
 }));
 
@@ -391,7 +391,7 @@ test('Имена из копии остаются текстом во всех �
   const p=s.page;await asKirill(p);await toParent(p,'2468','settings');
   const name='<b id="bk-tag">А</b>',other='" autofocus="x';
   const copy=await p.evaluate(([name,other])=>{const o=JSON.parse(buildBackup());o.data.kids.kirill.name=name;o.data.kids.vika.name=other;o.data.pin={salt:'foreign',hash:'a'.repeat(64)};return JSON.stringify(o)},[name,other]);
-  await p.setInputFiles('#bk-file',{name:'safe-names.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');
+  await p.setInputFiles('#bk-file',{name:'safe-names.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');await p.waitForSelector('#rs-ok',{state:'detached'});
   assert.equal(await p.locator('#bk-tag,[autofocus]').count(),0);
   assert.ok((await p.locator('.pkid').first().textContent()).includes(name));
   const views=await p.evaluate(()=>{
@@ -414,4 +414,80 @@ test('Покупки: отрицательная или строковая це�
   const results=await p.evaluate(()=>{const k=K();k.coins=100;const out=[];for(const price of [-100,'10',1.5,Infinity]){k.wishes=[{id:'bad-price',title:'Подарок',price}];out.push(buyWish(k,'bad-price'))}k.wishes=[];return{out,balance:avail(k),count:k.purchases.length}});
   assert.deepEqual(results,{out:['INVALID_PRICE','INVALID_PRICE','INVALID_PRICE','INVALID_PRICE'],balance:100,count:0});
   assert.deepEqual(await p.evaluate(()=>{K().purchases=[{id:'p-test',wishId:'w-test',title:'Книга',price:10,status:'BOUGHT'}];return[setPurchase(K(),'p-test','INVALID'),K().purchases[0].status]}),[false,'BOUGHT']);
+}));
+
+// Инъекция отказов действует только в отдельном тестовом профиле, после обычного запуска приложения.
+async function storageFault(p,mode){await p.evaluate(mode=>{
+  if(!window.storageFaultOriginal){
+    window.storageFaultOriginal={set:Storage.prototype.setItem,put:IDBObjectStore.prototype.put};
+    Storage.prototype.setItem=function(key,value){if(window.storageFaultMode?.startsWith('both')||window.storageFaultMode==='ls')throw new DOMException('Test quota','QuotaExceededError');return storageFaultOriginal.set.call(this,key,value)};
+    IDBObjectStore.prototype.put=function(value,key){
+      if(window.storageFaultMode==='idb'||window.storageFaultMode==='both-abort'){const r=storageFaultOriginal.put.call(this,value,key);this.transaction.abort();return r}
+      if(window.storageFaultMode==='both-error')return this.add(value,key); // state уже существует: настоящая ошибка ConstraintError и abort
+      return storageFaultOriginal.put.call(this,value,key);
+    };
+  }
+  window.storageFaultMode=mode;
+},mode)}
+const storedCopies=p=>p.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('yamogu',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  try{const idb=await new Promise((resolve,reject)=>{const r=db.transaction('kv').objectStore('kv').get('state');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});return{ls:localStorage.getItem('yamogu_v2'),idb}}finally{db.close()}
+});
+
+test('Хранилище: отказ одного механизма переживает перезапуск, complete предшествует подтверждению',async()=>session(async s=>{
+  let p=s.page;await asKirill(p);await p.evaluate(()=>save());
+  await storageFault(p,'ls');
+  assert.deepEqual(await p.evaluate(async()=>{K().coins=41;const r=await save();return[r.ok,r.localStorage,r.indexedDB]}),[true,false,true]);
+  await s.reopen();p=s.page;await asKirill(p);assert.equal(await p.evaluate(()=>K().coins),41);
+  await storageFault(p,'idb');
+  assert.deepEqual(await p.evaluate(async()=>{K().coins=42;const r=await save();return[r.ok,r.localStorage,r.indexedDB]}),[true,true,false]);
+  await s.reopen();p=s.page;await asKirill(p);assert.equal(await p.evaluate(()=>K().coins),42);
+  const sequence=await p.evaluate(async()=>{
+    const events=[],original=IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction=function(...args){const tx=original.apply(this,args);if(args[1]==='readwrite')tx.addEventListener('complete',()=>events.push('complete'));return tx};
+    K().coins=43;await save();events.push('resolved');IDBDatabase.prototype.transaction=original;return events;
+  });
+  assert.deepEqual(sequence,['complete','resolved']);
+}));
+
+test('Хранилище: общий отказ виден, память доступна для экспорта, повторная запись восстанавливается',async()=>session(async s=>{
+  const p=s.page;await asKirill(p);await toParent(p,'2468');await p.evaluate(async()=>{K().coins=50;await save()});
+  await storageFault(p,'both-abort');
+  assert.equal(await p.evaluate(async()=>{K().coins=51;return(await save()).ok}),false);
+  await p.waitForSelector('#storage-status:not([hidden])');assert.match(await p.locator('#storage-status').textContent(),/Изменения не сохранены/);
+  assert.equal(await p.evaluate(()=>Store.read().kids.kirill.coins),50,'подтверждённый снимок не изменён по ссылке');
+  if(process.env.YAMOGU_CAPTURE_DIR){const target=path.resolve(process.env.YAMOGU_CAPTURE_DIR);fs.mkdirSync(target,{recursive:true});for(const width of [390,1024]){await p.setViewportSize({width,height:844});await p.screenshot({path:path.join(target,'storage-warning-'+width+'.png'),fullPage:true});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'предупреждение не вызывает горизонтальную прокрутку')}await p.setViewportSize({width:420,height:900})}
+  const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#storage-status').getByRole('button',{name:'Сохранить копию',exact:true}).click()]);
+  const backup=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(backup.data.kids.kirill.coins,51);assert.equal(backup.data.pin,undefined);
+  assert.equal(await p.getByText('Копия сохранена в файл',{exact:true}).count(),0,'скачивание не выдаётся за проверенный файл');
+  await storageFault(p,'none');await p.locator('#storage-status').getByRole('button',{name:'Повторить',exact:true}).click();
+  await p.waitForSelector('#storage-status',{state:'hidden'});
+  await s.reopen();await asKirill(s.page);assert.equal(await s.page.evaluate(()=>K().coins),51);
+}));
+
+test('Импорт: abort/error двух хранилищ оставляют прежние память и записи; повтор успешен, дата экспорта отдельна',async()=>session(async s=>{
+  const p=s.page;await asKirill(p);await toParent(p,'2468','settings');
+  const copy=await p.evaluate(async()=>{K().coins=61;S.lastBackup='2026-11-01';await save();const o=JSON.parse(buildBackup());o.data.kids.kirill.coins=99;o.data.lastBackup='2026-12-03';return JSON.stringify(o)});
+  const before=await storedCopies(p),beforeMemory=await p.evaluate(()=>JSON.stringify(S));
+  for(const mode of ['both-abort','both-error']){
+    await storageFault(p,mode);await p.setInputFiles('#bk-file',{name:'restore.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');
+    await p.waitForFunction(()=>!replacingState&&!Store.status().pending);
+    assert.equal(await p.evaluate(()=>JSON.stringify(S)),beforeMemory,mode+' не меняет память');
+    assert.deepEqual(await storedCopies(p),before,mode+' не меняет подтверждённые записи');
+    assert.ok(await p.isVisible('#rs-no'),'окно можно закрыть после ошибки');await p.click('#rs-no');
+  }
+  await storageFault(p,'none');await p.setInputFiles('#bk-file',{name:'restore.json',mimeType:'application/json',buffer:Buffer.from(copy)});await p.click('#rs-ok');
+  await p.waitForSelector('#rs-ok',{state:'detached'});
+  assert.deepEqual(await p.evaluate(()=>[K().coins,S.lastBackup,S.lastRestore===dayStr()]),[99,'2026-11-01',true]);
+  assert.equal(await p.evaluate(()=>checkPin('2468')),true);
+  await s.reopen();await asKirill(s.page);assert.equal(await s.page.evaluate(()=>K().coins),99);
+}));
+
+test('Хранилище: при первом отказе взрослый может экспортировать данные, а несохранённая смена PIN не отменяет прежний',async()=>session(async s=>{
+  const p=s.page;await asKirill(p);await storageFault(p,'both-abort');
+  await toParent(p,'2468');assert.equal(await p.evaluate(()=>unlocked),true);
+  const [download]=await Promise.all([p.waitForEvent('download'),p.locator('#storage-status').getByRole('button',{name:'Сохранить копию',exact:true}).click()]);
+  assert.equal(JSON.parse(fs.readFileSync(await download.path(),'utf8')).data.pin,undefined);
+  await storageFault(p,'none');await p.locator('#storage-status').getByRole('button',{name:'Повторить',exact:true}).click();await p.waitForSelector('#storage-status',{state:'hidden'});
+  await storageFault(p,'both-error');assert.equal(await p.evaluate(()=>setPin('1357')),false);assert.equal(await p.evaluate(()=>checkPin('2468')),true);assert.equal(await p.evaluate(()=>checkPin('1357')),false);
 }));

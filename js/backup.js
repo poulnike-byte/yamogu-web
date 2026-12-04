@@ -20,13 +20,13 @@ function parseBackup(text){
   try{const data=StateSchema.validate(o.data);delete data.pin;delete data._t;return{data,exported:o.exported}}
   catch(e){return{err:e.message||'Файл копии повреждён'}};
 }
-function restoreBackup(d){
-  const keepPin=S.pin;
-  const next=normalize(StateSchema.validate(d));next.pin=keepPin||null;next.lastBackup=dayStr();
-  S=next;
-  if(S.cur&&!S.kids[S.cur])S.cur=null;
+async function restoreBackup(d){
+  const next=normalize(StateSchema.validate(d));next.pin=S.pin||null;
+  // Восстановление не является новым экспортом. Дата последнего экспорта относится к этому устройству.
+  if(S.lastBackup)next.lastBackup=S.lastBackup;else delete next.lastBackup;
+  next.lastRestore=dayStr();
+  if(!await replaceState(next))throw new Error('Не удалось сохранить копию. Прежние данные не изменены.');
   introOpen=false;parentPage='hub';wishPage='main';
-  save();Store.flush();applyNames();
 }
 function markBackup(){S.lastBackup=dayStr();save()}
 async function exportBackup(){
@@ -34,7 +34,7 @@ async function exportBackup(){
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Копия данных ЯмогУ!'});markBackup();render();return}}
   catch(e){if(e&&e.name==='AbortError')return}   // закрыл окно «Поделиться» — копия не сделана
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);markBackup();toast('Копия сохранена в файл');render();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);markBackup();toast('Скачивание копии начато. Проверьте файл в загрузках.',true);render();
 }
 const daysSinceBackup=()=>S.lastBackup?Math.max(0,daysBetween(S.lastBackup,dayStr())):null;
 const hasWork=()=>Object.values(S.kids).some(k=>k.log.length||k.coins||k.tasks.length||k.wishes.length);
@@ -43,7 +43,8 @@ const hasWork=()=>Object.values(S.kids).some(k=>k.log.length||k.coins||k.tasks.l
 function backupBlock(){
   const d=daysSinceBackup();
   return`<div class="sec"><h2>Резервная копия</h2></div><p class="small" style="margin:0 4px 8px">Данные хранятся только на этом телефоне. Сохраните копию в файл (например, в «Файлы» или на почту): если телефон потеряется или браузер очистят, данные можно будет вернуть. PIN в копию не входит.</p>
-   <p class="small" style="margin:0 4px 8px;font-weight:800">${S.lastBackup?'Последняя копия: '+S.lastBackup.split('-').reverse().join('.')+(d?` (${d} ${plural(d,'день','дня','дней')} назад)`:' (сегодня)'):'Копия ещё не делалась'}</p>
+   <p class="small" style="margin:0 4px 8px;font-weight:800">${S.lastBackup?'Последний экспорт: '+S.lastBackup.split('-').reverse().join('.')+(d?` (${d} ${plural(d,'день','дня','дней')} назад)`:' (сегодня)'):'Копия ещё не экспортировалась'}</p>
+   <p class="small">Дата экспорта означает передачу файла браузеру. Убедитесь, что файл появился в выбранной папке.</p>
    <div class="row" style="margin-bottom:12px"><button class="btn sm" data-act="backup">Сохранить копию</button><button class="btn sm soft" data-act="restore">Восстановить из файла</button></div>
    <input type="file" id="bk-file" accept=".json,application/json" hidden>`;
 }
@@ -61,7 +62,7 @@ function confirmRestore(text){
     <p class="ip"><b>Все данные на этом телефоне будут заменены данными из копии.</b> PIN останется прежним.</p>
     <button class="btn full red" id="rs-ok">Заменить данные</button><button class="btn full soft" id="rs-no" style="margin-top:8px">Отмена</button>`);
   m.querySelector('#rs-no').onclick=()=>m.remove();
-  m.querySelector('#rs-ok').onclick=()=>{try{restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()}catch(e){toast(e.message||'Не удалось восстановить копию')}};
+  m.querySelector('#rs-ok').onclick=async()=>{if(m.dataset.busy)return;m.dataset.busy='1';m.setAttribute('aria-busy','true');m.querySelector('#rs-ok').textContent='Восстанавливаем…';m.querySelectorAll('button').forEach(b=>b.disabled=true);try{await restoreBackup(d);m.remove();toast('Данные восстановлены');tab='parent';render()}catch(e){toast(e.message||'Не удалось восстановить копию',true)}finally{delete m.dataset.busy;m.removeAttribute('aria-busy');m.querySelector('#rs-ok').textContent='Заменить данные';m.querySelectorAll('button').forEach(b=>b.disabled=false)}};
 }
 document.addEventListener('change',async e=>{
   if(!e.target||e.target.id!=='bk-file'||!e.target.files||!e.target.files[0])return;

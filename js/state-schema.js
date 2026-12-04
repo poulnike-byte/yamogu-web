@@ -2,7 +2,7 @@
 // Версия 1: проверяем недоверенную копию до normalize, рендера и записи.
 // Отсутствующие необязательные коллекции старых копий получают явные значения по умолчанию.
 const StateSchema=(()=>{
-  const KIDS=['kirill','vika'],MAX_MONEY=1000000000000;
+  const KIDS=['kirill','vika'],MAX_MONEY=1000000000000,MAX_TEXT=5*1024*1024;
   const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
   const own=(v,k)=>Object.prototype.hasOwnProperty.call(v,k);
   const bad=p=>{throw new Error('В копии неверно заполнено поле: '+p)};
@@ -33,10 +33,10 @@ const StateSchema=(()=>{
     safeTree(data,'data');
     // JSON clone гарантирует, что проверка/нормализация не меняют переданный объект.
     const s=JSON.parse(JSON.stringify(data));
-    keys(s,['kids','cur','pin','_t','intro','onb','interests','sound','shopOff','hintHome','lastBackup'],'data');
+    keys(s,['kids','cur','pin','_t','intro','onb','interests','sound','shopOff','hintHome','lastBackup','lastRestore'],'data');
     keys(s.kids,KIDS,'kids');if(!KIDS.every(k=>own(s.kids,k)))bad('kids');
     if(!own(s,'cur'))s.cur=null;if(s.cur!==null)choice(s.cur,KIDS,'cur');
-    optional(s,'_t',(v,p)=>int(v,p,0,8640000000000000),'data');optional(s,'lastBackup',day,'data');
+    optional(s,'_t',(v,p)=>int(v,p,0,8640000000000000),'data');optional(s,'lastBackup',day,'data');optional(s,'lastRestore',day,'data');
     optional(s,'sound',bool,'data');optional(s,'shopOff',bool,'data');
     if(own(s,'hintHome')&&![0,1,false,true].includes(s.hintHome))bad('hintHome');
     if(own(s,'pin')&&s.pin!==null){keys(s.pin,['salt','hash'],'pin');str(s.pin.salt,'pin.salt',128,1);if(!/^[a-f0-9]{64}$/.test(s.pin.hash))bad('pin.hash')}
@@ -47,12 +47,12 @@ const StateSchema=(()=>{
       optional(k,'name',(v,p)=>str(v,p,30),p);optional(k,'age',(v,p)=>int(v,p,6,12),p);optional(k,'goal',(v,p)=>id(v,p,true),p);optional(k,'summit',bool,p);
       for(const field of ['wishes','purchases','goals','log','templates','skills','rets','skippedOccurrences']){if(!own(k,field))k[field]=[];list(k[field],p+'.'+field,field==='log'||field==='rets'?30000:10000)}
       for(const [i,t]of k.tasks.entries()){
-        const q=p+'.tasks.'+i;keys(t,['id','title','desc','coins','xp','status','date','tpl','skill','sub','returnedFrom'],q);id(t.id,q+'.id');str(t.title,q+'.title',2000,1);
-        optional(t,'desc',(v,p)=>str(v,p,20000),q);int(t.coins,q+'.coins',0,1000000000);int(t.xp,q+'.xp',0,1000000000);
+        const q=p+'.tasks.'+i;keys(t,['id','title','desc','coins','xp','status','date','tpl','skill','sub','returnedFrom'],q);id(t.id,q+'.id');str(t.title,q+'.title',MAX_TEXT,1);
+        optional(t,'desc',(v,p)=>str(v,p,MAX_TEXT),q);int(t.coins,q+'.coins',0,1000000000);int(t.xp,q+'.xp',0,1000000000);
         choice(t.status,['AVAILABLE','WAITING_APPROVAL','COMPLETED'],q+'.status');for(const f of ['date','sub','returnedFrom'])optional(t,f,day,q);for(const f of ['tpl','skill'])optional(t,f,ref,q);
       }unique(k.tasks,p+'.tasks');
       for(const [i,t]of k.templates.entries()){
-        const q=p+'.templates.'+i;keys(t,['id','title','desc','coins','xp','rec','active','skill'],q);id(t.id,q+'.id');str(t.title,q+'.title',2000,1);optional(t,'desc',(v,p)=>str(v,p,20000),q);
+        const q=p+'.templates.'+i;keys(t,['id','title','desc','coins','xp','rec','active','skill'],q);id(t.id,q+'.id');str(t.title,q+'.title',MAX_TEXT,1);optional(t,'desc',(v,p)=>str(v,p,MAX_TEXT),q);
         int(t.coins,q+'.coins',0,1000000000);int(t.xp,q+'.xp',0,1000000000);choice(t.rec,['daily','weekdays'],q+'.rec');bool(t.active,q+'.active');optional(t,'skill',ref,q);
       }unique(k.templates,p+'.templates');
       for(const [i,w]of k.wishes.entries()){
@@ -60,19 +60,19 @@ const StateSchema=(()=>{
       }unique(k.wishes,p+'.wishes');
       const open=new Set();
       for(const [i,b]of k.purchases.entries()){
-        const q=p+'.purchases.'+i;keys(b,['id','wishId','title','price','status','note','at'],q);id(b.id,q+'.id');id(b.wishId,q+'.wishId',true);str(b.title,q+'.title',2000,1);int(b.price,q+'.price',1,100000);
-        choice(b.status,['BOUGHT','POSTPONED','DELIVERED','CANCELLED'],q+'.status');optional(b,'note',(v,p)=>str(v,p,20000),q);optional(b,'at',day,q);
+        const q=p+'.purchases.'+i;keys(b,['id','wishId','title','price','status','note','at'],q);id(b.id,q+'.id');id(b.wishId,q+'.wishId',true);str(b.title,q+'.title',MAX_TEXT,1);int(b.price,q+'.price',1,100000);
+        choice(b.status,['BOUGHT','POSTPONED','DELIVERED','CANCELLED'],q+'.status');optional(b,'note',(v,p)=>str(v,p,MAX_TEXT),q);optional(b,'at',day,q);
         if(['BOUGHT','POSTPONED'].includes(b.status)){if(!b.wishId||open.has(b.wishId))bad(q+'.wishId (повтор покупки)');open.add(b.wishId)}
         // Покупка хранит снимок названия/цены; исходное желание могло быть удалено или заменено анкетой.
       }unique(k.purchases,p+'.purchases');
-      if(own(k,'spent')){list(k.spent,p+'.spent').forEach((b,i)=>{const q=p+'.spent.'+i;keys(b,['id','title','price','at'],q);str(b.title,q+'.title',2000,1);int(b.price,q+'.price',1,100000);optional(b,'id',id,q);optional(b,'at',day,q)})}
+      if(own(k,'spent')){list(k.spent,p+'.spent').forEach((b,i)=>{const q=p+'.spent.'+i;keys(b,['id','title','price','at'],q);str(b.title,q+'.title',MAX_TEXT,1);int(b.price,q+'.price',1,100000);optional(b,'id',id,q);optional(b,'at',day,q)})}
       for(const [i,g]of k.goals.entries()){
-        const q=p+'.goals.'+i;keys(g,['id','title','target','status','created','skill'],q);id(g.id,q+'.id');str(g.title,q+'.title',2000,1);int(g.target,q+'.target',1,7);choice(g.status,['ACTIVE','ARCHIVED'],q+'.status');optional(g,'created',day,q);optional(g,'skill',ref,q);
+        const q=p+'.goals.'+i;keys(g,['id','title','target','status','created','skill'],q);id(g.id,q+'.id');str(g.title,q+'.title',MAX_TEXT,1);int(g.target,q+'.target',1,7);choice(g.status,['ACTIVE','ARCHIVED'],q+'.status');optional(g,'created',day,q);optional(g,'skill',ref,q);
       }unique(k.goals,p+'.goals');
       for(const [i,g]of k.skills.entries()){
         const q=p+'.skills.'+i;keys(g,['id','title','stage','since','status'],q);id(g.id,q+'.id');str(g.title,q+'.title',60,1);choice(g.stage,['LEARNING','PRACTICING','INDEPENDENT','HABIT'],q+'.stage');choice(g.status,['ACTIVE','ARCHIVED'],q+'.status');optional(g,'since',day,q);
       }unique(k.skills,p+'.skills');
-      for(const field of ['log','rets'])k[field].forEach((e,i)=>{const q=p+'.'+field+'.'+i;keys(e,field==='log'?['day','title','skill','help']:['day','title'],q);day(e.day,q+'.day');str(e.title,q+'.title',2000,1);optional(e,'skill',ref,q);optional(e,'help',(v,p)=>choice(v,['INDEPENDENT','AFTER_REMINDER','SMALL_HELP','TOGETHER','UNKNOWN'],p),q)});
+      for(const field of ['log','rets'])k[field].forEach((e,i)=>{const q=p+'.'+field+'.'+i;keys(e,field==='log'?['day','title','skill','help']:['day','title'],q);day(e.day,q+'.day');str(e.title,q+'.title',MAX_TEXT,1);optional(e,'skill',ref,q);optional(e,'help',(v,p)=>choice(v,['INDEPENDENT','AFTER_REMINDER','SMALL_HELP','TOGETHER','UNKNOWN'],p),q)});
       k.skippedOccurrences.forEach((v,i)=>id(v,p+'.skippedOccurrences.'+i));if(new Set(k.skippedOccurrences).size!==k.skippedOccurrences.length)bad(p+'.skippedOccurrences');
       if(!own(k,'deco'))k.deco={bought:[],worn:{}};keys(k.deco,['bought','worn'],p+'.deco');list(k.deco.bought,p+'.deco.bought',100);
       k.deco.bought.forEach((b,i)=>{const q=p+'.deco.bought.'+i;keys(b,['id','price','at'],q);id(b.id,q+'.id');int(b.price,q+'.price',1,100000);int(b.at,q+'.at',0,8640000000000000)});unique(k.deco.bought,p+'.deco.bought');

@@ -67,3 +67,9 @@ test('Копия: историческая покупка живёт после 
   const d=data();d.kids.kirill.purchases=[{id:'p1',wishId:'old',title:'Книга',price:50,status:'DELIVERED'},{id:'p2',wishId:'old',title:'Книга',price:1000,status:'CANCELLED'}];
   assert.equal(parse(file(d)).err,undefined);
 });
+
+test('Копия: длинные тексты из прежней формы без maxlength не теряются при миграции',()=>{
+  const d=data(),title='А'.repeat(2500);d.kids.kirill.tasks=[{...task(),title,desc:'Б'.repeat(21000)}];
+  d.kids.kirill.log=[{day:'2026-12-04',title}];d.kids.kirill.rets=[{day:'2026-12-03',title}];
+  const r=parse(file(d));assert.equal(r.err,undefined);assert.equal(r.data.kids.kirill.tasks[0].desc.length,21000);assert.equal(r.data.kids.kirill.log[0].title,title);
+});

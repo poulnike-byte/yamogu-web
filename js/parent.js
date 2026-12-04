@@ -33,7 +33,7 @@ function parentHub(k){
   h+=`<div class="task c1 trow"><div class="tmain" data-act="pp" data-id="tasks" role="button" tabindex="0" aria-label="Задания. Расписание и повторы"><img class="ic" src="img/ref_task_bag.png" alt=""><div class="tx"><h3>Задания</h3><div class="small">Расписание и повторы</div></div></div><button class="btn sm" data-act="addtask">Создать</button></div>`;
   h+=`<div class="g2">${gtile('data-act="pp" data-id="report"','ref_nav_bars','Прогресс','отчёты и помощь',2)}${gtile('data-act="pp" data-id="goals"','ref_stat_target','Цели','недельные цели',3)}
    ${gtile('data-act="pp" data-id="wishes"','ref_stat_star','Желания',pd.length?(late?`ждут выдачи: ${pd.length}, давно: ${late}`:'ждут выдачи: '+pd.length):'награды, которые копит ребёнок',4)}${gtile('data-act="i_open"','ref_skill_book','О семье',S.intro.done?'знакомство и договорённости':'пройти знакомство',0)}</div>`;
-  h+=`<div class="task c0 bkrow"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" style="flex:none"><path fill="none" stroke="${COL.blue}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M6 2.8h8l4.2 4.2V20a1.2 1.2 0 0 1-1.2 1.2H6A1.2 1.2 0 0 1 4.8 20V4A1.2 1.2 0 0 1 6 2.8zM14 2.8V7h4.2M12 10.5v6M9.5 14.2l2.5 2.5 2.5-2.5"/></svg><div class="tx"><h3>Копия данных</h3><div class="small">${S.lastBackup?'последняя: '+S.lastBackup.split('-').reverse().join('.'):'копия ещё не делалась'} · файл на этом телефоне</div></div><button class="btn sm soft" data-act="backup">Сохранить</button></div>
+  h+=`<div class="task c0 bkrow"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" style="flex:none"><path fill="none" stroke="${COL.blue}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M6 2.8h8l4.2 4.2V20a1.2 1.2 0 0 1-1.2 1.2H6A1.2 1.2 0 0 1 4.8 20V4A1.2 1.2 0 0 1 6 2.8zM14 2.8V7h4.2M12 10.5v6M9.5 14.2l2.5 2.5 2.5-2.5"/></svg><div class="tx"><h3>Копия данных</h3><div class="small">${S.lastBackup?'экспорт: '+S.lastBackup.split('-').reverse().join('.'):'копия ещё не делалась'} · проверьте скачанный файл</div></div><button class="btn sm soft" data-act="backup">Сохранить</button></div>
    <button class="btn full soft" data-act="lock" style="margin-top:6px">Выйти из кабинета</button>`;
   return h;
 }
@@ -86,7 +86,7 @@ function pinForm(){
     if(!await checkPin(o))return toast('Текущий PIN неверный');
     if(!/^\d{4,6}$/.test(n))return toast('PIN: 4–6 цифр');
     if(n!==n2)return toast('Новый PIN не совпадает');
-    await setPin(n);m.remove();toast('PIN изменён. Запомните новый PIN.')};
+    if(!await setPin(n))return toast('Новый PIN не сохранён. Прежний PIN продолжает действовать.',true);m.remove();toast('PIN изменён. Запомните новый PIN.')};
 }
 function helpDialog(){
   const m=modal(`<h3>Помощь</h3><p class="ip">• Родитель назначает задание, ребёнок отмечает «Я сделал!», родитель проверяет.</p><p class="ip">• Награда (монеты и опыт) начисляется один раз и только после подтверждения родителя.</p><p class="ip">• Если задание вернули, награды нет: ребёнок может сделать его ещё раз.</p><p class="ip">• Ступени навыков и «уровень помощи» — наблюдения семьи, а не оценка ребёнка.</p><p class="ip">• PIN нужен для входа в кабинет родителя; он вводится один раз при входе.</p><button class="btn full" id="hp-ok">Понятно</button>`);

@@ -73,7 +73,12 @@ let S=null;   // заполняется после Store.init() в конце ф
 const held=k=>k.purchases.filter(p=>p.status!=='CANCELLED').reduce((a,p)=>a+p.price,0)+decoSpent(k);   // + монеты, потраченные на украшения карты
 const avail=k=>Math.max(0,k.coins-held(k));
 const openPurchase=(k,wishId)=>k.purchases.find(p=>p.wishId===wishId&&(p.status==='BOUGHT'||p.status==='POSTPONED'));
-const save=()=>{S._t=Date.now();Store.write(S)};
+const save=()=>{S._t=Date.now();return Store.write(S)};
+let replacingState=false;
+async function replaceState(next){
+  if(replacingState)return false;replacingState=true;
+  try{const result=await Store.write(next);if(!result.ok)return false;S=next;applyNames();return true}finally{replacingState=false}
+}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const K=()=>S.kids[S.cur], kinfo=()=>KIDS.find(k=>k.id===S.cur);
@@ -88,7 +93,7 @@ function del(id){const k=K(),i=k.tasks.findIndex(x=>x.id===id&&x.status==='AVAIL
 
 // ---- PIN (соль + SHA-256) ----
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function setPin(p){const salt=uid();S.pin={salt,hash:await sha(salt+p)};save()}
+async function setPin(p){const salt=uid(),previous=S.pin;S.pin={salt,hash:await sha(salt+p)};const result=await save();if(!result.ok&&previous)S.pin=previous;return result.ok}
 async function checkPin(p){return !!S.pin&&await sha(S.pin.salt+p)===S.pin.hash}
 
 // ================= «Знакомство родителя» (порт ParentIntro.kt) =================
@@ -261,9 +266,12 @@ let introOpen=false;
 // ---- UI ----
 let tab=(/#tab=(home|goals|route|progress|wishes|parent)/.exec(location.hash)||[])[1]||'route',unlocked=false;   // вкладки: home, goals, route, progress, wishes (+ parent: вход с «Главной»)
 const $app=document.getElementById('app');
-function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)}
+function toast(m,immediate=false){
+  const show=()=>{const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.appendChild(e);setTimeout(()=>e.remove(),1800)};
+  if(!immediate&&Store.status().pending){Store.flush().then(r=>{if(r.ok)show()});return}show();
+}
 function modal(html){const m=document.createElement('div');m.className='modal';m.innerHTML='<div class="sheet">'+html+'</div>';
-  m.addEventListener('click',e=>{if(e.target===m)m.remove()});document.body.appendChild(m);return m}
+  m.addEventListener('click',e=>{if(e.target===m&&!m.dataset.busy)m.remove()});document.body.appendChild(m);return m}
 const rew=t=>`<span>${I.star} ${t.xp} XP</span><span>${I.coin} ${t.coins}</span>`;
 
 let tabChanged=false,routeFocus=true;   // при входе на «Маршрут» центрировать экран на текущем узле (как в Android)
@@ -403,6 +411,7 @@ function taskForm(pre){
 }
 
 document.addEventListener('click',async e=>{
+  if(replacingState)return;
   const tb=e.target.closest('[data-tab]');
   if(tb){tab=tb.dataset.tab;tabChanged=true;routeFocus=true;if(tab!=='parent'){unlocked=false;introOpen=false}parentPage='hub';wishPage='main';return render()}
   const b=e.target.closest('[data-act]');if(!b)return;
@@ -423,7 +432,7 @@ document.addEventListener('click',async e=>{
   else if(act.startsWith('ob_')){onboardAct(act,b)}
   else if(act==='i_open'){introOpen=true}
   else if(act.startsWith('i_')){introAct(act,b)}
-  else if(act==='newpin'){const p=pinVal();if(!/^\d{4,6}$/.test(p))return toast('PIN: 4–6 цифр');await setPin(p);unlocked=true;parentPage='hub';introOpen=!S.intro.done}
+  else if(act==='newpin'){const p=pinVal();if(!/^\d{4,6}$/.test(p))return toast('PIN: 4–6 цифр');const stored=await setPin(p);unlocked=true;if(!stored)toast('PIN пока только в памяти. Сохраните копию или повторите запись до закрытия приложения.',true);parentPage='hub';introOpen=!S.intro.done}
   else if(act==='unlock'){if(await checkPin(pinVal())){unlocked=true;parentPage='hub';introOpen=!S.intro.done}else return toast('Неверный PIN')}
   else if(act==='range'){reportRange=id==='4w'?'4w':'week'}
   else if(act==='review'){return reviewDialog(id)}
@@ -457,14 +466,15 @@ document.addEventListener('click',async e=>{
   else if(act==='forgot'){
     const m=modal('<h3>Забыли PIN?</h3><p class="ip">PIN нельзя восстановить. Чтобы задать новый, придётся <b>удалить все данные на этом устройстве</b>: задания, монеты, желания, ответы знакомства и сам PIN. Это нельзя отменить.</p><label>Для подтверждения напишите слово УДАЛИТЬ</label><input id="fg-w" autocomplete="off" autocapitalize="characters"><button class="btn full red" id="fg-ok">Удалить всё и задать новый PIN</button><button class="btn full soft" id="fg-no" style="margin-top:8px">Отмена</button>');
     m.querySelector('#fg-no').onclick=()=>m.remove();
-    m.querySelector('#fg-ok').onclick=()=>{ if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
-      const keep=S.hintHome,cur=S.cur; S=normalize({kids:{kirill:blank(),vika:blank()},cur:cur,pin:null}); if(keep)S.hintHome=keep; save(); Store.flush(); unlocked=false; introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
+    m.querySelector('#fg-ok').onclick=async()=>{ if(m.querySelector('#fg-w').value.trim().toUpperCase()!=='УДАЛИТЬ')return toast('Напишите слово УДАЛИТЬ');
+      const keep=S.hintHome,cur=S.cur,next=normalize({kids:{kirill:blank(),vika:blank()},cur:cur,pin:null});if(keep)next.hintHome=keep;
+      m.dataset.busy='1';const ok=await replaceState(next);delete m.dataset.busy;if(!ok)return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true); unlocked=false; introOpen=false; m.remove(); toast('Данные удалены. Задайте новый PIN'); tab='parent'; render(); };
     return;
   }
-  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){S=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});save();unlocked=false;introOpen=false}else return}
+  else if(act==='reset'){if(confirm('Удалить все задания, монеты и PIN на этом устройстве?')){const next=normalize({kids:{kirill:blank(),vika:blank()},cur:null,pin:null});if(!await replaceState(next))return toast('Удаление не сохранено. Прежние данные остаются на устройстве.',true);unlocked=false;introOpen=false}else return}
   render();
 });
-document.addEventListener('input',e=>{const t=e.target;
+document.addEventListener('input',e=>{if(replacingState)return;const t=e.target;
   if(t.dataset&&t.dataset.free){const A=ansOf(t.dataset.free);A[t.dataset.free+TXT]=[t.value];A[t.dataset.free]=A[t.dataset.free]&&A[t.dataset.free][0]===NONE?[]:A[t.dataset.free]||[];save();
     const nb=document.querySelector('[data-act="i_next"]');if(nb)nb.disabled=!answered(qOf(t.dataset.free),A)}
   else if(t.dataset&&t.dataset.price!==undefined){intro().draft[Number(t.dataset.price)].price=parseInt(t.value)||0;save()}});

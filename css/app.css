@@ -232,3 +232,9 @@ html.onboarding,html.app-starting{background-color:#E0F9FD;background-image:line
 
 /* v51: approved phone animation is the real welcome screen */
 .wl.wm-display{display:grid;place-items:center;position:fixed;inset:0;overflow:hidden;background:#b9e4ed;padding:0}.wm-display .wm-preload{width:1px;height:1px;opacity:0;pointer-events:none}.wm-display .wm-stage{position:relative;height:100svh;width:min(100vw,calc(100svh * 853 / 1844));padding:0;margin:0;max-width:none;min-height:0}.wm-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}.wm-stage button{position:absolute;z-index:2;background:transparent;border:0;border-radius:20px;padding:0;cursor:pointer}.wm-stage .wm-start{left:4%;width:92%;top:74%;height:14%}.wm-stage .wm-parent{left:25%;width:50%;top:88%;height:7%}.wm-stage button:focus-visible{outline:3px solid #335b30;outline-offset:2px}
+
+/* Состояние сохранения доступно также над фиксированной картой и в родительском кабинете. */
+#storage-status{position:fixed;z-index:8;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);box-sizing:border-box;width:min(92vw,460px);padding:14px;border:2px solid var(--blue);border-radius:18px;background:var(--white);color:var(--ink);box-shadow:0 6px 24px #101c4820;font-size:14px;pointer-events:auto}
+#storage-status[hidden]{display:none}
+#storage-status p{margin:0 0 10px;line-height:1.45}
+#storage-status button{min-height:44px;margin:2px 6px 2px 0}
