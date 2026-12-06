@@ -27,6 +27,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class ChildViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let sharing: LocationSharing
+    private let reminders = TaskReminders()
     private var web: WKWebView!
     private let locationStatus = UILabel()
     private let locationDot = UIView()
@@ -184,7 +185,8 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
             func keys(_ expected: String...) throws {
                 guard Set(args.keys) == Set(expected) else { throw Failure.unavailable }
             }
-            if method == "ready" { try keys(); ok(["version":1,"parentManaged":true]); return }
+            if method == "ready" { try keys(); ok(["version":1,"parentManaged":true,"taskReminders":true,"taskReminderPlan":true]); return }
+            if method == "remindersClear" { try keys(); reminders.clear(); ok(["ok":true]); return }
             if method == "stop" { try keys(); sharing.stop { ok(["confirmed":$0]) }; return }
             guard let s = args["sessionId"] as? String, pattern(s,"[a-f0-9]{64}"),
                   let k = args["kidId"] as? String, pattern(k,"[A-Za-z0-9][A-Za-z0-9_:.-]{0,127}"),
@@ -193,10 +195,39 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
                 try keys("sessionId","kidId")
                 if let g = sharing.active, g.sessionId != s || g.kidId != k { sharing.stop { _ in } }
                 if !matches(s,k) { invalidateOperation(); sharing.cancelPermission(); identity = (s,k) }
+                reminders.bind(s)
                 sharing.bind(s,k); ok(["ok":true]); return
             }
             guard matches(s,k) else { throw Failure.unavailable }
             if method == "status" { try keys("sessionId","kidId"); ok(status(sharing.active)); return }
+            if method == "remindersPlan" {
+                try keys("sessionId","kidId","zone","slots")
+                guard let zone = args["zone"] as? String, zone.count <= 64,
+                      let timeZone = TimeZone(identifier: zone),
+                      let slots = args["slots"] as? [String], slots.count <= 400,
+                      slots.allSatisfy({ pattern($0, "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}") }) else {
+                    throw Failure.unavailable
+                }
+                reminders.replace(zone:timeZone, slots:slots) { scheduled, enabled in
+                    guard let scheduled else { fail(); return }
+                    ok(["ok":true,"enabled":enabled,"scheduled":scheduled])
+                }
+                return
+            }
+            if method == "remindersAuthorize" || method == "remindersConfigure" {
+                try keys("sessionId","kidId")
+                guard UIApplication.shared.applicationState == .active else { throw Failure.unavailable }
+                let current = document
+                reminders.authorize { enabled, canOpenSettings in
+                    guard self.document == current, self.matches(s,k) else { fail(); return }
+                    if method == "remindersConfigure", !enabled, canOpenSettings,
+                       let url = URL(string:UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                    ok(["enabled":enabled])
+                }
+                return
+            }
             guard let op = args["operation"] as? String, UUID(uuidString:op) != nil,
                   view.window != nil, UIApplication.shared.applicationState == .active else { throw Failure.unavailable }
             if method == "permissions" {

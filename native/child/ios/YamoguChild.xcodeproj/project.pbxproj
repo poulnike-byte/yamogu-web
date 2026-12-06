@@ -153,6 +153,7 @@
                 <string>00000000000000000000000C</string>
                 <string>00000000000000000000000D</string>
                 <string>00000000000000000000001A</string>
+                <string>00000000000000000000001C</string>
                 <string>000000000000000000000018</string>
                 <string>00000000000000000000000E</string>
                 <string>00000000000000000000000F</string>
@@ -174,6 +175,7 @@
                 <string>000000000000000000000011</string>
                 <string>000000000000000000000019</string>
                 <string>00000000000000000000001B</string>
+                <string>00000000000000000000001D</string>
             </array>
             <key>runOnlyForDeploymentPostprocessing</key>
             <string>0</string>
@@ -298,6 +300,18 @@
             <key>isa</key><string>PBXBuildFile</string>
             <key>fileRef</key><string>00000000000000000000001A</string>
         </dict>
+        <key>00000000000000000000001C</key>
+        <dict>
+            <key>isa</key><string>PBXFileReference</string>
+            <key>lastKnownFileType</key><string>sourcecode.swift</string>
+            <key>path</key><string>TaskReminders.swift</string>
+            <key>sourceTree</key><string>&lt;group&gt;</string>
+        </dict>
+        <key>00000000000000000000001D</key>
+        <dict>
+            <key>isa</key><string>PBXBuildFile</string>
+            <key>fileRef</key><string>00000000000000000000001C</string>
+        </dict>
         <key>000000000000000000000012</key>
         <dict>
             <key>isa</key>
@@ -356,7 +370,7 @@
                 <key>CODE_SIGN_STYLE</key>
                 <string>Automatic</string>
                 <key>CURRENT_PROJECT_VERSION</key>
-                <string>1</string>
+                <string>2</string>
                 <key>GENERATE_INFOPLIST_FILE</key>
                 <string>NO</string>
                 <key>INFOPLIST_FILE</key>
@@ -391,7 +405,7 @@
                 <key>CODE_SIGN_STYLE</key>
                 <string>Automatic</string>
                 <key>CURRENT_PROJECT_VERSION</key>
-                <string>1</string>
+                <string>2</string>
                 <key>GENERATE_INFOPLIST_FILE</key>
                 <string>NO</string>
                 <key>INFOPLIST_FILE</key>
