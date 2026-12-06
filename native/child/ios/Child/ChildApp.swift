@@ -29,6 +29,8 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     private let sharing: LocationSharing
     private var web: WKWebView!
     private let locationStatus = UILabel()
+    private let locationDot = UIView()
+    private let locationRow = UIStackView()
     private let closureWarning = UILabel()
     private let retryButton = UIButton(type: .system)
     private var committed: URL?
@@ -53,7 +55,7 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         closureWarning.text = "Устройство остановило передачу. Удаление прежней точки не подтверждено. Семья может видеть её до 15 минут после измерения."
         closureWarning.font = .preferredFont(forTextStyle:.footnote)
         closureWarning.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews:[closureWarning,locationStatus,retryButton,web])
+        let stack = UIStackView(arrangedSubviews:[closureWarning,locationRow,retryButton,web])
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -68,6 +70,23 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         locationStatus.numberOfLines = 0
         locationStatus.textAlignment = .center
         locationStatus.text = "Местоположение передаётся семье"
+        locationDot.backgroundColor = .systemGreen
+        locationDot.layer.cornerRadius = 4
+        locationDot.isAccessibilityElement = false
+        locationDot.widthAnchor.constraint(equalToConstant:8).isActive = true
+        locationDot.heightAnchor.constraint(equalToConstant:8).isActive = true
+        let indicator = UIStackView(arrangedSubviews:[locationDot,locationStatus])
+        indicator.alignment = .center
+        indicator.spacing = 8
+        locationRow.alignment = .center
+        locationRow.distribution = .equalCentering
+        locationRow.layoutMargins = UIEdgeInsets(top:6,left:12,bottom:6,right:12)
+        locationRow.isLayoutMarginsRelativeArrangement = true
+        locationRow.addArrangedSubview(UIView())
+        locationRow.addArrangedSubview(indicator)
+        locationRow.addArrangedSubview(UIView())
+        NotificationCenter.default.addObserver(self,selector:#selector(updateStatus),
+            name:UIAccessibility.reduceMotionStatusDidChangeNotification,object:nil)
         retryButton.setTitle("Не удалось загрузить страницу. Попробовать снова",for:.normal)
         retryButton.addTarget(self,action:#selector(reloadChild),for:.touchUpInside)
         sharing.onInvalidated = { [weak self] in self?.invalidateOperation() }
@@ -75,8 +94,23 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         updateStatus()
         reloadChild()
     }
-    private func updateStatus() {
-        locationStatus.isHidden = sharing.active == nil
+    @objc private func updateStatus() {
+        let sharingLocation = sharing.active != nil
+        locationRow.isHidden = !sharingLocation
+        if sharingLocation && !UIAccessibility.isReduceMotionEnabled {
+            if locationDot.layer.animation(forKey:"locationPulse") == nil {
+                let pulse = CABasicAnimation(keyPath:"opacity")
+                pulse.fromValue = 1
+                pulse.toValue = 0.45
+                pulse.duration = 1.15
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                pulse.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
+                locationDot.layer.add(pulse,forKey:"locationPulse")
+            }
+        } else {
+            locationDot.layer.removeAnimation(forKey:"locationPulse")
+        }
         closureWarning.isHidden = !sharing.closureUnknown
     }
     @objc private func reloadChild() {
