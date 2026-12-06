@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>archiveVersion</key>
-    <integer>1</integer>
+    <string>1</string>
     <key>classes</key>
     <dict>
     </dict>
     <key>objectVersion</key>
-    <integer>56</integer>
+    <string>56</string>
     <key>objects</key>
     <dict>
         <key>000000000000000000000001</key>
@@ -32,7 +32,7 @@
                             <key>com.apple.BackgroundModes</key>
                             <dict>
                                 <key>enabled</key>
-                                <integer>1</integer>
+                                <string>1</string>
                             </dict>
                         </dict>
                     </dict>
@@ -45,7 +45,7 @@
             <key>developmentRegion</key>
             <string>ru</string>
             <key>hasScannedForEncodings</key>
-            <integer>0</integer>
+            <string>0</string>
             <key>knownRegions</key>
             <array>
                 <string>ru</string>
@@ -101,7 +101,7 @@
                 <string>000000000000000000000015</string>
             </array>
             <key>defaultConfigurationIsVisible</key>
-            <integer>0</integer>
+            <string>0</string>
             <key>defaultConfigurationName</key>
             <string>Release</string>
         </dict>
@@ -115,7 +115,7 @@
                 <string>000000000000000000000017</string>
             </array>
             <key>defaultConfigurationIsVisible</key>
-            <integer>0</integer>
+            <string>0</string>
             <key>defaultConfigurationName</key>
             <string>Release</string>
         </dict>
@@ -167,7 +167,7 @@
             <key>isa</key>
             <string>PBXSourcesBuildPhase</string>
             <key>buildActionMask</key>
-            <integer>2147483647</integer>
+            <string>2147483647</string>
             <key>files</key>
             <array>
                 <string>000000000000000000000010</string>
@@ -176,32 +176,32 @@
                 <string>00000000000000000000001B</string>
             </array>
             <key>runOnlyForDeploymentPostprocessing</key>
-            <integer>0</integer>
+            <string>0</string>
         </dict>
         <key>000000000000000000000009</key>
         <dict>
             <key>isa</key>
             <string>PBXFrameworksBuildPhase</string>
             <key>buildActionMask</key>
-            <integer>2147483647</integer>
+            <string>2147483647</string>
             <key>files</key>
             <array>
             </array>
             <key>runOnlyForDeploymentPostprocessing</key>
-            <integer>0</integer>
+            <string>0</string>
         </dict>
         <key>00000000000000000000000A</key>
         <dict>
             <key>isa</key>
             <string>PBXResourcesBuildPhase</string>
             <key>buildActionMask</key>
-            <integer>2147483647</integer>
+            <string>2147483647</string>
             <key>files</key>
             <array>
                 <string>000000000000000000000012</string>
             </array>
             <key>runOnlyForDeploymentPostprocessing</key>
-            <integer>0</integer>
+            <string>0</string>
         </dict>
         <key>00000000000000000000000B</key>
         <dict>
@@ -210,7 +210,7 @@
             <key>explicitFileType</key>
             <string>wrapper.application</string>
             <key>includeInIndex</key>
-            <integer>0</integer>
+            <string>0</string>
             <key>path</key>
             <string>YamoguChild.app</string>
             <key>sourceTree</key>
