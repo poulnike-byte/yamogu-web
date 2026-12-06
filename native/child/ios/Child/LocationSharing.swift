@@ -11,6 +11,7 @@ struct Grant: Codable {
     let generation: String
     let expires: Int64
     var seq: Int64 = 0
+    var resumeOnMovement: Bool? = nil
 }
 
 enum ChildSite {
@@ -200,6 +201,12 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     private var cadence = Cadence()
     private var failures = 0
     private var boundScope: String?
+    private var movementWake = false
+    var movementRequested: Bool { active?.resumeOnMovement == true }
+    var movementEnabled: Bool {
+        movementRequested && manager.authorizationStatus == .authorizedAlways
+          && CLLocationManager.significantLocationChangeMonitoringAvailable()
+    }
     var closureUnknown: Bool { active == nil && ClosureMarks.unresolved(scope:boundScope) }
     func bind(_ session: String,_ kid: String) {
         boundScope = ClosureMarks.scope(session,kid)
@@ -219,9 +226,33 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
     }
     func reconcileColdLaunch() {
-        // Cold launch is a new process. Clear any orphaned authorization without restarting a killed session.
-        do { if let previous = try Vault.read() { active = previous; stop { _ in } } }
-        catch { try? Vault.clear() }
+        do {
+            guard let previous = try Vault.read() else { return }
+            active = previous
+            guard movementEnabled, previous.expires > Int64(Date().timeIntervalSince1970 * 1000) else {
+                stop { _ in }
+                return
+            }
+            movementWake = true
+            manager.startMonitoringSignificantLocationChanges()
+        } catch { try? Vault.clear() }
+    }
+    func enableMovement() throws {
+        guard var grant = active, allowed,
+              CLLocationManager.significantLocationChangeMonitoringAvailable() else { throw Failure.unavailable }
+        grant.resumeOnMovement = true
+        try Vault.save(grant)
+        active = grant
+        if movementEnabled { manager.startMonitoringSignificantLocationChanges() }
+        else { manager.requestAlwaysAuthorization() }
+        onChanged?()
+    }
+    func resumeForeground() {
+        guard movementWake, active != nil, allowed else { return }
+        movementWake = false
+        manager.allowsBackgroundLocationUpdates = true
+        manager.startUpdatingLocation()
+        if flight == nil { schedule(1) }
     }
     func ask(_ reply: @escaping (Bool) -> Void) {
         cancelPermission()
@@ -240,6 +271,9 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         let reply = permission
         permission = nil
         reply?(allowed)
+        if movementEnabled { manager.startMonitoringSignificantLocationChanges() }
+        else { manager.stopMonitoringSignificantLocationChanges() }
+        onChanged?()
         if !allowed {
             onInvalidated?()
             if active != nil { stop { _ in } }
@@ -257,6 +291,8 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         }
         resetSender()
         active = grant
+        movementWake = false
+        manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
         onChanged?()
@@ -269,6 +305,8 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     }
     private func deactivate() -> Bool {
         active = nil
+        movementWake = false
+        manager.stopMonitoringSignificantLocationChanges()
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         resetSender()
@@ -314,9 +352,10 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     }
     private func pump() {
         guard var grant = active, flight == nil else { return }
-        guard allowed else { stop { _ in }; return }
+        guard allowed, !movementWake || movementEnabled else { stop { _ in }; return }
         let now = elapsed()
         if let latest = sample, now - latest.captured > 60 { sample = nil }
+        if movementWake && sample == nil { return }
         let remaining = cadence.delay(point:sample != nil,now:now)
         if remaining > 0 { schedule(remaining); return }
         let point = sample

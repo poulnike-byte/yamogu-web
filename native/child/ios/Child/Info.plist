@@ -35,6 +35,8 @@
     <array>
         <string>location</string>
     </array>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Если ты включишь режим перемещения, семья сможет получать редкие обновления после закрытия приложения. Передачу можно остановить в любой момент.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>С твоего разрешения семья увидит твоё местоположение, в том числе при заблокированном экране. Можно остановить передачу в любой момент.</string>
     <key>NSPhotoLibraryUsageDescription</key>
