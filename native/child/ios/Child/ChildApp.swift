@@ -28,8 +28,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class ChildViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let sharing: LocationSharing
     private var web: WKWebView!
-    private let stopButton = UIButton(type: .system)
-    private let movementButton = UIButton(type: .system)
+    private let locationStatus = UILabel()
     private let closureWarning = UILabel()
     private let retryButton = UIButton(type: .system)
     private var committed: URL?
@@ -54,7 +53,7 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         closureWarning.text = "Устройство остановило передачу. Удаление прежней точки не подтверждено. Семья может видеть её до 15 минут после измерения."
         closureWarning.font = .preferredFont(forTextStyle:.footnote)
         closureWarning.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews:[closureWarning,stopButton,movementButton,retryButton,web])
+        let stack = UIStackView(arrangedSubviews:[closureWarning,locationStatus,retryButton,web])
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -64,10 +63,11 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
             stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)
         ])
-        stopButton.setTitle("Местоположение передаётся · Остановить", for:.normal)
-        stopButton.addTarget(self,action:#selector(stopTapped),for:.touchUpInside)
-        movementButton.titleLabel?.numberOfLines = 0
-        movementButton.addTarget(self,action:#selector(movementTapped),for:.touchUpInside)
+        locationStatus.font = .preferredFont(forTextStyle:.footnote)
+        locationStatus.adjustsFontForContentSizeCategory = true
+        locationStatus.numberOfLines = 0
+        locationStatus.textAlignment = .center
+        locationStatus.text = "Местоположение передаётся семье"
         retryButton.setTitle("Не удалось загрузить страницу. Попробовать снова",for:.normal)
         retryButton.addTarget(self,action:#selector(reloadChild),for:.touchUpInside)
         sharing.onInvalidated = { [weak self] in self?.invalidateOperation() }
@@ -76,44 +76,12 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         reloadChild()
     }
     private func updateStatus() {
-        stopButton.isHidden = sharing.active == nil
-        movementButton.isHidden = sharing.active == nil
-        movementButton.isEnabled = !sharing.movementEnabled
-        movementButton.setTitle(sharing.movementEnabled ? "Передача при перемещении включена"
-          : sharing.movementRequested ? "Геопозиция «Всегда» · открыть настройки"
-          : "Передавать при значительном перемещении", for:.normal)
+        locationStatus.isHidden = sharing.active == nil
         closureWarning.isHidden = !sharing.closureUnknown
-    }
-    @objc private func movementTapped() {
-        if sharing.movementRequested {
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            return
-        }
-        let alert = UIAlertController(title:"Делиться после закрытия?",
-            message:"Если iPhone разрешит, семья может получить новую точку при значительном перемещении даже после закрытия «Ямогу». Выбери доступ к геопозиции «Всегда». Чтобы прекратить передачу, нажми «Остановить».",
-            preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"Отмена",style:.cancel))
-        alert.addAction(UIAlertAction(title:"Разрешить",style:.default) { [weak self] _ in
-            do { try self?.sharing.enableMovement() }
-            catch {
-                let error = UIAlertController(title:"Режим недоступен",message:"Обычная фоновая передача доступна.",preferredStyle:.alert)
-                error.addAction(UIAlertAction(title:"Понятно",style:.default))
-                self?.present(error,animated:true)
-            }
-        })
-        present(alert,animated:true)
     }
     @objc private func reloadChild() {
         retryButton.isHidden = true
         web.load(URLRequest(url:ChildSite.origin))
-    }
-    @objc private func stopTapped() {
-        sharing.stop { [weak self] confirmed in
-            guard let self, !confirmed, self.view.window != nil else { return }
-            let alert = UIAlertController(title:"Передача остановлена",message:"Последняя точка может быть видна ещё до 15 минут.",preferredStyle:.alert)
-            alert.addAction(UIAlertAction(title:"Понятно",style:.default))
-            self.present(alert, animated:true)
-        }
     }
     private func invalidateOperation() { operation = nil; authorized = false }
     private func resetDocument() {
@@ -179,7 +147,7 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
             func keys(_ expected: String...) throws {
                 guard Set(args.keys) == Set(expected) else { throw Failure.unavailable }
             }
-            if method == "ready" { try keys(); ok(["version":1]); return }
+            if method == "ready" { try keys(); ok(["version":1,"parentManaged":true]); return }
             if method == "stop" { try keys(); sharing.stop { ok(["confirmed":$0]) }; return }
             guard let s = args["sessionId"] as? String, pattern(s,"[a-f0-9]{64}"),
                   let k = args["kidId"] as? String, pattern(k,"[A-Za-z0-9][A-Za-z0-9_:.-]{0,127}"),

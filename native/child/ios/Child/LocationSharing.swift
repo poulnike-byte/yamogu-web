@@ -237,16 +237,6 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
             manager.startMonitoringSignificantLocationChanges()
         } catch { try? Vault.clear() }
     }
-    func enableMovement() throws {
-        guard var grant = active, allowed,
-              CLLocationManager.significantLocationChangeMonitoringAvailable() else { throw Failure.unavailable }
-        grant.resumeOnMovement = true
-        try Vault.save(grant)
-        active = grant
-        if movementEnabled { manager.startMonitoringSignificantLocationChanges() }
-        else { manager.requestAlwaysAuthorization() }
-        onChanged?()
-    }
     func resumeForeground() {
         guard movementWake, active != nil, allowed else { return }
         movementWake = false
@@ -281,8 +271,10 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     }
     func start(_ grant: Grant) throws {
         guard allowed && UIApplication.shared.applicationState == .active else { throw Failure.unavailable }
-        try ClosureMarks.arm(grant)
-        try Vault.save(grant)
+        var configured = grant
+        configured.resumeOnMovement = true
+        try ClosureMarks.arm(configured)
+        try Vault.save(configured)
         if let previous = active, previous.generation != grant.generation {
             transport.send(previous,.stop,[:]) { code in
                 if code == 200 || code == 401 { ClosureMarks.acknowledge(previous,status:code,ended:true) }
@@ -290,13 +282,22 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
             }
         }
         resetSender()
-        active = grant
+        active = configured
         movementWake = false
-        manager.stopMonitoringSignificantLocationChanges()
+        if movementEnabled { manager.startMonitoringSignificantLocationChanges() }
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
+        requestAlwaysOnce()
         onChanged?()
         schedule(1)
+    }
+    private func requestAlwaysOnce() {
+        let key = "yamogu-location-always-requested"
+        guard manager.authorizationStatus == .authorizedWhenInUse,
+              CLLocationManager.significantLocationChangeMonitoringAvailable(),
+              !UserDefaults.standard.bool(forKey:key) else { return }
+        UserDefaults.standard.set(true,forKey:key)
+        manager.requestAlwaysAuthorization()
     }
     private func resetSender() {
         timer?.invalidate(); timer = nil
