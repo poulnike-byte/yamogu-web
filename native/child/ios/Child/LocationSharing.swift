@@ -202,6 +202,7 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
     private var failures = 0
     private var boundScope: String?
     private var movementWake = false
+    private var requestedAlwaysThisProcess = false
     var movementRequested: Bool { active?.resumeOnMovement == true }
     var movementEnabled: Bool {
         movementRequested && manager.authorizationStatus == .authorizedAlways
@@ -249,7 +250,12 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         if allowed { reply(true); return }
         guard manager.authorizationStatus == .notDetermined else { reply(false); return }
         permission = reply
-        manager.requestWhenInUseAuthorization()
+        if CLLocationManager.significantLocationChangeMonitoringAvailable() {
+            // iOS may grant provisional access while it waits to show the follow-up prompt.
+            manager.requestAlwaysAuthorization()
+        } else {
+            manager.requestWhenInUseAuthorization()
+        }
     }
     func cancelPermission() {
         let reply = permission
@@ -287,16 +293,17 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         if movementEnabled { manager.startMonitoringSignificantLocationChanges() }
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
-        requestAlwaysOnce()
         onChanged?()
         schedule(1)
     }
-    private func requestAlwaysOnce() {
-        let key = "yamogu-location-always-requested"
-        guard manager.authorizationStatus == .authorizedWhenInUse,
+    private func requestAlwaysAfterFirstPoint() {
+        guard UIApplication.shared.applicationState == .active,
+              manager.authorizationStatus == .authorizedWhenInUse,
               CLLocationManager.significantLocationChangeMonitoringAvailable(),
-              !UserDefaults.standard.bool(forKey:key) else { return }
-        UserDefaults.standard.set(true,forKey:key)
+              !requestedAlwaysThisProcess else { return }
+        // A request can be ignored (for example after “Allow Once”). Do not
+        // keep a permanent flag that prevents retry after reopening the app.
+        requestedAlwaysThisProcess = true
         manager.requestAlwaysAuthorization()
     }
     private func resetSender() {
@@ -377,7 +384,10 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
             guard let self, self.active?.generation == grant.generation else { return }
             self.flight = nil
             if code == 401 { ClosureMarks.acknowledge(grant,status:code,ended:true); _ = self.deactivate(); return }
-            if code == 200 { ClosureMarks.acknowledge(grant,status:code,ended:false) }
+            if code == 200 {
+                ClosureMarks.acknowledge(grant,status:code,ended:false)
+                if point != nil { self.requestAlwaysAfterFirstPoint() }
+            }
             let transient = code == 0 || code == 429 || (500...599).contains(code)
             let now = elapsed()
             if transient && self.failures < 3 {

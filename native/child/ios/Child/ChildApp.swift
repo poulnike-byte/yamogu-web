@@ -97,6 +97,9 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     @objc private func updateStatus() {
         let sharingLocation = sharing.active != nil
         locationRow.isHidden = !sharingLocation
+        locationStatus.text = sharing.movementEnabled
+            ? "Местоположение передаётся семье"
+            : "Передача семье включена. После закрытия нужен доступ «Всегда»."
         if sharingLocation && !UIAccessibility.isReduceMotionEnabled {
             if locationDot.layer.animation(forKey:"locationPulse") == nil {
                 let pulse = CABasicAnimation(keyPath:"opacity")

@@ -38,7 +38,7 @@
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
     <string>Если семья включила передачу, разрешение «Всегда» позволяет отправлять редкие обновления после закрытия приложения. Разрешение можно изменить в настройках iPhone.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>С твоего разрешения семья увидит твоё местоположение, в том числе при заблокированном экране. Можно остановить передачу в любой момент.</string>
+    <string>С твоего разрешения семья увидит твоё местоположение, в том числе при заблокированном экране. Разрешение можно изменить в настройках iPhone.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Выбери фото для отчёта семье.</string>
     <key>NSCameraUsageDescription</key>
