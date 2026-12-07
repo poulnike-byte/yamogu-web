@@ -15,6 +15,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         showChild()
         sharing.resumeForeground()
     }
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        sharing.flushPendingLocation()
+    }
     private func showChild() {
         guard window == nil else { return }
         let root = ChildViewController(sharing)

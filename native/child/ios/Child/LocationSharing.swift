@@ -129,6 +129,32 @@ private func elapsed() -> Double {
 
 private final class Transport: NSObject, URLSessionTaskDelegate {
     enum Route: String { case publish, heartbeat, stop }
+    // The delegate and this transport are driven on the main queue. Keep only the
+    // current request alive across suspension and end the assertion on every outcome.
+    private final class Delivery {
+        weak var task: URLSessionDataTask?
+        private var token: UIBackgroundTaskIdentifier = .invalid
+        private var completion: ((Int) -> Void)?
+
+        init(completion: @escaping (Int) -> Void) {
+            self.completion = completion
+            token = UIApplication.shared.beginBackgroundTask(withName: "Finish location request") { [weak self] in
+                self?.task?.cancel()
+                self?.finish(0)
+            }
+        }
+
+        func finish(_ status: Int) {
+            guard let callback = completion else { return }
+            completion = nil
+            let assertion = token
+            token = .invalid
+            defer {
+                if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
+            }
+            callback(status)
+        }
+    }
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -154,6 +180,7 @@ private final class Transport: NSObject, URLSessionTaskDelegate {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         guard let bytes = try? JSONSerialization.data(withJSONObject: body) else { completion(400); return nil }
         request.httpBody = bytes
+        let delivery = Delivery(completion: completion)
         let task = session.dataTask(with: request) { data, response, error in
             var code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil { code = 0 }
@@ -163,8 +190,9 @@ private final class Transport: NSObject, URLSessionTaskDelegate {
                    value.boolValue, obj?.count == 1 { code = 200 } else { code = 0 }
             }
             let status = code
-            DispatchQueue.main.async { completion(status) }
+            DispatchQueue.main.async { delivery.finish(status) }
         }
+        delivery.task = task
         task.resume()
         return task
     }
@@ -237,6 +265,9 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
             movementWake = true
             manager.startMonitoringSignificantLocationChanges()
         } catch { try? Vault.clear() }
+    }
+    func flushPendingLocation() {
+        if sample != nil { pump() }
     }
     func resumeForeground() {
         guard movementWake, active != nil, allowed else { return }

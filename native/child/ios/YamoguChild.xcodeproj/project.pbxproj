@@ -370,7 +370,7 @@
                 <key>CODE_SIGN_STYLE</key>
                 <string>Automatic</string>
                 <key>CURRENT_PROJECT_VERSION</key>
-                <string>2</string>
+                <string>3</string>
                 <key>GENERATE_INFOPLIST_FILE</key>
                 <string>NO</string>
                 <key>INFOPLIST_FILE</key>
@@ -405,7 +405,7 @@
                 <key>CODE_SIGN_STYLE</key>
                 <string>Automatic</string>
                 <key>CURRENT_PROJECT_VERSION</key>
-                <string>2</string>
+                <string>3</string>
                 <key>GENERATE_INFOPLIST_FILE</key>
                 <string>NO</string>
                 <key>INFOPLIST_FILE</key>
