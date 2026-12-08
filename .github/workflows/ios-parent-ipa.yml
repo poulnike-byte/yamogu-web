@@ -1,0 +1,41 @@
+name: iOS parent IPA
+on:
+  push:
+    branches: [codex/ios-parent-ipa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package the parent app
+        run: |
+          set -euo pipefail
+          ios=native/parent/ios
+          build="$RUNNER_TEMP/yamogu-parent-build"
+          out="$RUNNER_TEMP/yamogu-parent-ipa"
+          plutil -lint "$ios/Parent/Info.plist" "$ios/YamoguParent.xcodeproj/project.pbxproj"
+          xcodebuild -project "$ios/YamoguParent.xcodeproj" -scheme YamoguParent -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$build" \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
+          app="$build/Build/Products/Release-iphoneos/YamoguParent.app"
+          plist="$app/Info.plist"
+          test -f "$plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.yamogu.parent
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = 'ЯмогУ! Родителям'
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          lipo -archs "$app/$executable" | grep -qw arm64
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"
+          test -s "$app/Assets.car"
+          if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$plist" >/dev/null 2>&1; then exit 1; fi
+          mkdir -p "$out/Payload"
+          ditto "$app" "$out/Payload/YamoguParent.app"
+          (cd "$out" && zip -qr YamoguParent-device.ipa Payload && unzip -tq YamoguParent-device.ipa)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YamoguParent-device
+          path: ${{ runner.temp }}/yamogu-parent-ipa/YamoguParent-device.ipa
+          if-no-files-found: error
+          retention-days: 7

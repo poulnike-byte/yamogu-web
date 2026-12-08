@@ -1,0 +1,100 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        000000000000000000000001 = {
+            isa = PBXProject;
+            buildConfigurationList = 00000000000000000000000D;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = ru;
+            knownRegions = (ru, Base);
+            mainGroup = 000000000000000000000003;
+            productRefGroup = 000000000000000000000005;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (000000000000000000000002);
+        };
+        000000000000000000000002 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 00000000000000000000000E;
+            buildPhases = (000000000000000000000009, 00000000000000000000000A, 00000000000000000000000B);
+            buildRules = ();
+            dependencies = ();
+            name = YamoguParent;
+            productName = YamoguParent;
+            productReference = 000000000000000000000008;
+            productType = "com.apple.product-type.application";
+        };
+        000000000000000000000003 = {
+            isa = PBXGroup;
+            children = (000000000000000000000004, 000000000000000000000005);
+            sourceTree = "<group>";
+        };
+        000000000000000000000004 = {
+            isa = PBXGroup;
+            children = (000000000000000000000006, 000000000000000000000007, 00000000000000000000000C);
+            path = Parent;
+            sourceTree = "<group>";
+        };
+        000000000000000000000005 = {
+            isa = PBXGroup;
+            children = (000000000000000000000008);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        000000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentApp.swift; sourceTree = "<group>"; };
+        000000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        000000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = YamoguParent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        00000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        000000000000000000000009 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (000000000000000000000011);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        00000000000000000000000A = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        00000000000000000000000B = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (000000000000000000000012);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        00000000000000000000000D = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        00000000000000000000000E = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000010); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        00000000000000000000000F = {
+            isa = XCBuildConfiguration;
+            name = Release;
+            buildSettings = {
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+            };
+        };
+        000000000000000000000010 = {
+            isa = XCBuildConfiguration;
+            name = Release;
+            buildSettings = {
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = Parent/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+                MARKETING_VERSION = 1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.yamogu.parent;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+        };
+        000000000000000000000011 = {isa = PBXBuildFile; fileRef = 000000000000000000000006; };
+        000000000000000000000012 = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+    };
+    rootObject = 000000000000000000000001;
+}
