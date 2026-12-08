@@ -32,9 +32,8 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     private let sharing: LocationSharing
     private let reminders = TaskReminders()
     private var web: WKWebView!
-    private let locationStatus = UILabel()
     private let locationDot = UIView()
-    private let locationRow = UIStackView()
+    private let locationRow = UIView()
     private let closureWarning = UILabel()
     private let retryButton = UIButton(type: .system)
     private var committed: URL?
@@ -69,26 +68,21 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
             stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)
         ])
-        locationStatus.font = .preferredFont(forTextStyle:.footnote)
-        locationStatus.adjustsFontForContentSizeCategory = true
-        locationStatus.numberOfLines = 0
-        locationStatus.textAlignment = .center
-        locationStatus.text = "Местоположение передаётся семье"
+        locationRow.isAccessibilityElement = true
+        locationRow.accessibilityLabel = "Геопозиция передаётся семье"
         locationDot.backgroundColor = .systemGreen
         locationDot.layer.cornerRadius = 4
-        locationDot.isAccessibilityElement = false
-        locationDot.widthAnchor.constraint(equalToConstant:8).isActive = true
-        locationDot.heightAnchor.constraint(equalToConstant:8).isActive = true
-        let indicator = UIStackView(arrangedSubviews:[locationDot,locationStatus])
-        indicator.alignment = .center
-        indicator.spacing = 8
-        locationRow.alignment = .center
-        locationRow.distribution = .equalCentering
-        locationRow.layoutMargins = UIEdgeInsets(top:6,left:12,bottom:6,right:12)
-        locationRow.isLayoutMarginsRelativeArrangement = true
-        locationRow.addArrangedSubview(UIView())
-        locationRow.addArrangedSubview(indicator)
-        locationRow.addArrangedSubview(UIView())
+        locationDot.translatesAutoresizingMaskIntoConstraints = false
+        locationRow.addSubview(locationDot)
+        let indicatorHeight = locationRow.heightAnchor.constraint(equalToConstant: 16)
+        indicatorHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            indicatorHeight,
+            locationDot.centerXAnchor.constraint(equalTo: locationRow.centerXAnchor),
+            locationDot.centerYAnchor.constraint(equalTo: locationRow.centerYAnchor),
+            locationDot.widthAnchor.constraint(equalToConstant: 8),
+            locationDot.heightAnchor.constraint(equalToConstant: 8),
+        ])
         NotificationCenter.default.addObserver(self,selector:#selector(updateStatus),
             name:UIAccessibility.reduceMotionStatusDidChangeNotification,object:nil)
         retryButton.setTitle("Не удалось загрузить страницу. Попробовать снова",for:.normal)
@@ -101,9 +95,6 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     @objc private func updateStatus() {
         let sharingLocation = sharing.active != nil
         locationRow.isHidden = !sharingLocation
-        locationStatus.text = sharing.movementEnabled
-            ? "Местоположение передаётся семье"
-            : "Передача семье включена. После закрытия нужен доступ «Всегда»."
         if sharingLocation && !UIAccessibility.isReduceMotionEnabled {
             if locationDot.layer.animation(forKey:"locationPulse") == nil {
                 let pulse = CABasicAnimation(keyPath:"opacity")

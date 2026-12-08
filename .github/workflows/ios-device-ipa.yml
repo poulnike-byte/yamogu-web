@@ -1,7 +1,7 @@
 name: iOS device IPA
 on:
   push:
-    branches: [codex/ios-device-ipa]
+    branches: [codex/ios-device-ipa, codex/ios-child-compact-location]
   workflow_dispatch:
 permissions:
   contents: read
