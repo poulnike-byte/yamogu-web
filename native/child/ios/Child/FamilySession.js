@@ -42,6 +42,11 @@
         Promise.race([Promise.resolve(typeof exitReconciling === 'undefined' ? null : exitReconciling), timeout]).then(finish, finish);
         return;
       }
+      // A network error during session restoration is not a sign-out.
+      if (state.kind === 'allow' && !ui.connected) {
+        auth.querySelector('#mogumi-choose-role')?.remove();
+        return;
+      }
       if (initial && site === 'parent' && auth.querySelector('#auth-form')) {
         initial = false;
         const login = auth.querySelector('[data-action="auth-login"][aria-pressed="false"]');
@@ -59,6 +64,7 @@
       });
       back.addEventListener('click', event => {
         if (!event.isTrusted || ui.busy || ui.data || ui.waiting || !auth.isConnected || leaving) return;
+        if (!ui.connected && gate.state().kind === 'allow') return;
         leaving = true;
         observer.disconnect();
         send('choose');
@@ -68,7 +74,7 @@
       else auth.prepend(back);
     };
     const observer = new MutationObserver(observe);
-    observer.observe(app, {subtree: true, childList: true});
+    observer.observe(app, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden']});
     observe();
   }, {once: true});
 })();

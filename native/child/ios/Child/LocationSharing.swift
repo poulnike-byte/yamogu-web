@@ -267,7 +267,8 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         do {
             guard let previous = try Vault.read() else { return }
             active = previous
-            guard movementEnabled, previous.expires > Int64(Date().timeIntervalSince1970 * 1000) else {
+            guard boundScope == nil || boundScope == ClosureMarks.scope(previous.sessionId, previous.kidId),
+                  movementEnabled, previous.expires > Int64(Date().timeIntervalSince1970 * 1000) else {
                 stop { _ in }
                 return
             }
