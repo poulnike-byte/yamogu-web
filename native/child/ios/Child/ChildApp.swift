@@ -33,9 +33,11 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     private let reminders = TaskReminders()
     private var web: WKWebView!
     private let locationDot = UIView()
-    private let locationRow = UIView()
+    private let locationRing = UIView()
     private let closureWarning = UILabel()
     private let retryButton = UIButton(type: .system)
+    private var webBelowNotices: NSLayoutConstraint!
+    private var themeObservation: NSKeyValueObservation?
     private var committed: URL?
     private var navigation: WKNavigation?
     private var document: UInt64 = 0
@@ -47,6 +49,14 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     init(_ sharing: LocationSharing) { self.sharing = sharing; super.init(nibName:nil,bundle:nil) }
     required init?(coder: NSCoder) { fatalError() }
 
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard webBelowNotices?.isActive != true, let color = web?.themeColor else { return .default }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&r, green:&g, blue:&b, alpha:&alpha), alpha > 0 else { return .default }
+        let brightness = 0.299 * r + 0.587 * g + 0.114 * b
+        return brightness < 0.5 ? .lightContent : .darkContent
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -55,46 +65,82 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"yamoguLocationV1")
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
+        // The page draws under the system bars and uses CSS safe-area insets for controls.
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(web)
+        themeObservation = web.observe(\.themeColor, options:[.initial, .new]) { [weak self] _, _ in
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
         closureWarning.text = "Устройство остановило передачу. Удаление прежней точки не подтверждено. Семья может видеть её до 15 минут после измерения."
         closureWarning.font = .preferredFont(forTextStyle:.footnote)
+        closureWarning.adjustsFontForContentSizeCategory = true
         closureWarning.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews:[closureWarning,locationRow,retryButton,web])
-        stack.axis = .vertical
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        retryButton.setTitle("Не удалось загрузить страницу. Попробовать снова",for:.normal)
+        retryButton.titleLabel?.numberOfLines = 0
+        retryButton.titleLabel?.textAlignment = .center
+        retryButton.addTarget(self,action:#selector(reloadChild),for:.touchUpInside)
+        retryButton.isHidden = true
+        let notices = UIStackView(arrangedSubviews:[closureWarning,retryButton])
+        notices.axis = .vertical
+        notices.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(notices)
+        let safe = view.safeAreaLayoutGuide
+        let webTop = web.topAnchor.constraint(equalTo:view.topAnchor)
+        webTop.priority = .defaultLow
+        webBelowNotices = web.topAnchor.constraint(equalTo:notices.bottomAnchor,constant:6)
+        let retryHeight = retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant:44)
+        retryHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),
-            stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)
+            webTop,
+            web.bottomAnchor.constraint(equalTo:view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo:view.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            notices.topAnchor.constraint(equalTo:safe.topAnchor,constant:16),
+            notices.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:12),
+            notices.trailingAnchor.constraint(equalTo:safe.trailingAnchor,constant:-12),
+            retryHeight
         ])
-        locationRow.isAccessibilityElement = true
-        locationRow.accessibilityLabel = "Геопозиция передаётся семье"
+        // Keep the sharing indicator independent of the page and transparent to touches.
+        locationRing.translatesAutoresizingMaskIntoConstraints = false
+        locationRing.isUserInteractionEnabled = false
+        locationRing.isAccessibilityElement = true
+        locationRing.accessibilityLabel = "Геопозиция передаётся семье"
+        locationRing.backgroundColor = .white
+        locationRing.layer.cornerRadius = 6
+        locationRing.layer.borderWidth = 0.5
+        locationRing.layer.borderColor = UIColor.black.withAlphaComponent(0.35).cgColor
+        view.addSubview(locationRing)
         locationDot.backgroundColor = .systemGreen
         locationDot.layer.cornerRadius = 4
         locationDot.translatesAutoresizingMaskIntoConstraints = false
-        locationRow.addSubview(locationDot)
-        let indicatorHeight = locationRow.heightAnchor.constraint(equalToConstant: 16)
-        indicatorHeight.priority = .defaultHigh
+        locationRing.addSubview(locationDot)
         NSLayoutConstraint.activate([
-            indicatorHeight,
-            locationDot.centerXAnchor.constraint(equalTo: locationRow.centerXAnchor),
-            locationDot.centerYAnchor.constraint(equalTo: locationRow.centerYAnchor),
+            locationRing.topAnchor.constraint(equalTo:safe.topAnchor,constant:1),
+            locationRing.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
+            locationRing.widthAnchor.constraint(equalToConstant:12),
+            locationRing.heightAnchor.constraint(equalToConstant:12),
+            locationDot.centerXAnchor.constraint(equalTo: locationRing.centerXAnchor),
+            locationDot.centerYAnchor.constraint(equalTo: locationRing.centerYAnchor),
             locationDot.widthAnchor.constraint(equalToConstant: 8),
             locationDot.heightAnchor.constraint(equalToConstant: 8),
         ])
         NotificationCenter.default.addObserver(self,selector:#selector(updateStatus),
             name:UIAccessibility.reduceMotionStatusDidChangeNotification,object:nil)
-        retryButton.setTitle("Не удалось загрузить страницу. Попробовать снова",for:.normal)
-        retryButton.addTarget(self,action:#selector(reloadChild),for:.touchUpInside)
         sharing.onInvalidated = { [weak self] in self?.invalidateOperation() }
         sharing.onChanged = { [weak self] in self?.updateStatus() }
         updateStatus()
         reloadChild()
     }
+    private func updateNoticeLayout() {
+        let visible = !closureWarning.isHidden || !retryButton.isHidden
+        guard webBelowNotices.isActive != visible else { return }
+        webBelowNotices.isActive = visible
+        setNeedsStatusBarAppearanceUpdate()
+    }
     @objc private func updateStatus() {
         let sharingLocation = sharing.active != nil
-        locationRow.isHidden = !sharingLocation
+        locationRing.isHidden = !sharingLocation
         if sharingLocation && !UIAccessibility.isReduceMotionEnabled {
             if locationDot.layer.animation(forKey:"locationPulse") == nil {
                 let pulse = CABasicAnimation(keyPath:"opacity")
@@ -110,9 +156,11 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
             locationDot.layer.removeAnimation(forKey:"locationPulse")
         }
         closureWarning.isHidden = !sharing.closureUnknown
+        updateNoticeLayout()
     }
     @objc private func reloadChild() {
         retryButton.isHidden = true
+        updateNoticeLayout()
         web.load(URLRequest(url:ChildSite.origin))
     }
     private func invalidateOperation() { operation = nil; authorized = false }
@@ -137,13 +185,22 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         resetDocument(); self.navigation = navigation
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if navigation === self.navigation && ChildSite.trusted(webView.url) { committed = webView.url }
+        guard navigation === self.navigation, ChildSite.trusted(webView.url) else { return }
+        committed = webView.url
+        retryButton.isHidden = true
+        updateNoticeLayout()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if navigation === self.navigation { resetDocument(); retryButton.isHidden = false }
+        showRetry(for:navigation)
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if navigation === self.navigation { resetDocument(); retryButton.isHidden = false }
+        showRetry(for:navigation)
+    }
+    private func showRetry(for navigation: WKNavigation?) {
+        guard navigation === self.navigation else { return }
+        resetDocument()
+        retryButton.isHidden = false
+        updateNoticeLayout()
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { resetDocument(); reloadChild() }
     private func number(_ value: Any?) throws -> Int64 {
