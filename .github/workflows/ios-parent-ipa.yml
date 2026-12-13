@@ -24,7 +24,7 @@ jobs:
           plist="$app/Info.plist"
           test -f "$plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.yamogu.parent
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = 'ЯмогУ! Родителям'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = 'МОГУМИ'
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           lipo -archs "$app/$executable" | grep -qw arm64
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"

@@ -54,7 +54,7 @@ private final class ParentViewController: UIViewController, WKNavigationDelegate
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
             )
         }
-        retry.setTitle("Повторить загрузку «Ямогу»", for: .normal)
+        retry.setTitle("Повторить загрузку «МОГУМИ»", for: .normal)
         retry.accessibilityHint = "Проверьте подключение к интернету и попробуйте снова."
         retry.addTarget(self, action: #selector(loadHome), for: .touchUpInside)
         retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
