@@ -1,8 +1,9 @@
 import UIKit
 import WebKit
 
-private enum ParentSite {
-    static let home = URL(string: "https://yamogu-parent-170-168-15-222.sslip.io/parent/")!
+enum ParentSite {
+    static let home = URL(string: "https://yamogu-parent-170-168-15-222.sslip.io/parent/?login=1")!
+    static let trial = URL(string: "https://yamogu-parent-170-168-15-222.sslip.io/parent/?setup=1&restart=1")!
 
     static func contains(_ url: URL?) -> Bool {
         guard let url else { return false }
@@ -20,7 +21,9 @@ private enum ParentSite {
 final class ParentViewController: UIViewController, WKNavigationDelegate, WKDownloadDelegate, UIDocumentPickerDelegate {
     private let web: WKWebView
 
-    init(session: SessionEvents) {
+    private let initialURL: URL
+    init(session: SessionEvents, trial: Bool = false) {
+        initialURL = trial ? ParentSite.trial : ParentSite.home
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         web = WKWebView(frame: .zero, configuration: config)
@@ -70,7 +73,7 @@ final class ParentViewController: UIViewController, WKNavigationDelegate, WKDown
 
     @objc private func loadHome() {
         retry.isHidden = true
-        web.load(URLRequest(url: ParentSite.home))
+        web.load(URLRequest(url: initialURL))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

@@ -77,9 +77,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     private func chooseRole() {
         let picker = FamilyStartController()
-        picker.choose = { [weak self, weak picker] role in
+        picker.choose = { [weak self, weak picker] role, trial in
             guard let self, let picker, self.window?.rootViewController === picker else { return }
-            self.open(role)
+            self.open(role, trial: trial)
         }
         window?.rootViewController = picker
     }
@@ -93,7 +93,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return service
     }
 
-    private func open(_ role: FamilyRole) {
+    private func open(_ role: FamilyRole, trial: Bool = false) {
         guard current == nil else { return }
         let events = SessionEvents(role: role) { [weak self] source, event in
             self?.receive(source, event)
@@ -107,7 +107,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         case .parent:
             // A phone upgrading from the child-only app must never publish as a child in parent mode.
             endChildServices()
-            window?.rootViewController = ParentViewController(session: events)
+            window?.rootViewController = ParentViewController(session: events, trial: trial)
         }
     }
 
@@ -146,10 +146,20 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 /// Reuse the live seasonal /start/ welcome page. It never gets a signed-in cookie or a device bridge.
 private final class FamilyStartController: UIViewController, WKNavigationDelegate {
-    var choose: ((FamilyRole) -> Void)?
+    var choose: ((FamilyRole, Bool) -> Void)?
     private let web: WKWebView = {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // The previous welcome page shares a single route between both buttons.
+        let route = """
+        function setTrialRoute() {
+          const link = document.querySelector('.family-start a.trial116');
+          if (link) link.href = '/parent/?setup=1&restart=1';
+        }
+        setTrialRoute();
+        document.addEventListener('DOMContentLoaded', setTrialRoute, {once:true});
+        """
+        config.userContentController.addUserScript(WKUserScript(source: route, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         return WKWebView(frame: .zero, configuration: config)
     }()
     private let retry = UIButton(type: .system)
@@ -197,9 +207,12 @@ private final class FamilyStartController: UIViewController, WKNavigationDelegat
         decisionHandler(.cancel)
         guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
               isWelcome(webView.url), !isChoosing else { return }
-        if let role = FamilyRole.choice(for: url) {
+        if url == ParentSite.trial {
             isChoosing = true
-            choose?(role)
+            choose?(.parent, true)
+        } else if let role = FamilyRole.choice(for: url) {
+            isChoosing = true
+            choose?(role, false)
         } else if FamilyRole.parent.owns(url) && url.path.hasPrefix("/design/") {
             UIApplication.shared.open(url)
         }
