@@ -78,15 +78,18 @@ final class TaskReminders {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = TimeZone(secondsFromGMT: 0)!
             let content = UNMutableNotificationContent()
-            content.title = "Ямогу"
-            content.body = "Пора сделать дело. Открой «Ямогу», чтобы посмотреть."
+            content.title = "МОГУМИ"
+            content.body = "Пора сделать дело. Открой «МОГУМИ», чтобы посмотреть."
             content.sound = .default
 
             do {
                 for (slot, date) in plan {
                     let identifier = self.prefix + slot
-                    if let trigger = existing[identifier]?.trigger as? UNCalendarNotificationTrigger,
-                       trigger.nextTriggerDate() == date { continue }
+                    if let request = existing[identifier],
+                       let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                       trigger.nextTriggerDate() == date,
+                       request.content.title == content.title,
+                       request.content.body == content.body { continue }
                     var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
                     components.timeZone = calendar.timeZone
                     let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
