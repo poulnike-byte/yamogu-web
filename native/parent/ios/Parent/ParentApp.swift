@@ -41,6 +41,19 @@ private final class ParentViewController: UIViewController, WKNavigationDelegate
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         web.navigationDelegate = self
+        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+           let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           let encoded = try? JSONEncoder().encode(["build": build, "version": version]),
+           let metadata = String(data: encoded, encoding: .utf8) {
+            let source = """
+            if (location.origin === 'https://yamogu-parent-170-168-15-222.sslip.io') {
+                window.YamoguIOSBuild = \(metadata);
+            }
+            """
+            web.configuration.userContentController.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+        }
         retry.setTitle("Повторить загрузку «Ямогу»", for: .normal)
         retry.accessibilityHint = "Проверьте подключение к интернету и попробуйте снова."
         retry.addTarget(self, action: #selector(loadHome), for: .touchUpInside)
