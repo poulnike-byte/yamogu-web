@@ -1,36 +1,10 @@
 import UIKit
 import WebKit
 
-@main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-    let sharing = LocationSharing()
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let locationWake = options?[.location] != nil
-        sharing.reconcileColdLaunch()
-        if !locationWake { showChild() }
-        return true
-    }
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        showChild()
-        sharing.resumeForeground()
-    }
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        sharing.flushPendingLocation()
-    }
-    private func showChild() {
-        guard window == nil else { return }
-        let root = ChildViewController(sharing)
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = root
-        self.window = window
-        window.makeKeyAndVisible()
-    }
-}
-
 final class ChildViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let sharing: LocationSharing
-    private let reminders = TaskReminders()
+    private let reminders: TaskReminders
+    private let session: SessionEvents
     private var web: WKWebView!
     private let locationDot = UIView()
     private let locationRing = UIView()
@@ -46,7 +20,22 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
     private var operation: String?
     private var authorized = false
     private static var used = Set<String>()
-    init(_ sharing: LocationSharing) { self.sharing = sharing; super.init(nibName:nil,bundle:nil) }
+    init(_ sharing: LocationSharing, reminders: TaskReminders, session: SessionEvents) {
+        self.sharing = sharing
+        self.reminders = reminders
+        self.session = session
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    func closeForRoleChange() {
+        sharing.onInvalidated = nil
+        sharing.onChanged = nil
+        resetDocument()
+        themeObservation = nil
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "yamoguLocationV1", contentWorld: .page)
+        web?.navigationDelegate = nil
+        web?.stopLoading()
+    }
     required init?(coder: NSCoder) { fatalError() }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -78,6 +67,7 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"yamoguLocationV1")
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
+        session.attach(to: web)
         // The page draws under the system bars and uses CSS safe-area insets for controls.
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false

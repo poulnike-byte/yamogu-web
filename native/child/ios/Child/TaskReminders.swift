@@ -5,7 +5,9 @@ import UserNotifications
 final class TaskReminders {
     private let center = UNUserNotificationCenter.current()
     private let prefix = "yamogu.task."
-    private let bindingKey = "yamogu.task.session"
+    private static let sessionKey = "yamogu.task.session"
+    static var hasBinding: Bool { UserDefaults.standard.string(forKey: sessionKey) != nil }
+    private var bindingKey: String { Self.sessionKey }
     private var work: Task<Void, Never>?
 
     func bind(_ session: String) {

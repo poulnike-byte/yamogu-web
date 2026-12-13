@@ -254,6 +254,15 @@ final class LocationSharing: NSObject, CLLocationManagerDelegate {
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
     }
+    /// Close a grant left by the child-only app. Never start the location manager
+    /// or ask for a permission in a fresh parent installation.
+    static func stopPreviousInstallationIfNeeded() {
+        guard let previous = try? Vault.read() else { return }
+        let service = LocationSharing()
+        service.active = previous
+        service.stop { _ in }
+    }
+
     func reconcileColdLaunch() {
         do {
             guard let previous = try Vault.read() else { return }

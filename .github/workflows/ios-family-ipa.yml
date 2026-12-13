@@ -1,0 +1,55 @@
+name: МОГУМИ Family IPA
+on:
+  push:
+    branches: [codex/mogumi-family-ios]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check role routing and session restoration
+        run: |
+          set -euo pipefail
+          ios=native/child/ios
+          swiftc -warnings-as-errors "$ios/Child/FamilyRole.swift" "$ios/Tests/RoleTests.swift" -o "$RUNNER_TEMP/role-tests"
+          "$RUNNER_TEMP/role-tests"
+          node --check "$ios/Child/FamilySession.js"
+          plutil -lint "$ios/Child/Info.plist" "$ios/YamoguChild.xcodeproj/project.pbxproj"
+      - name: Build and verify one iOS 16+ app for both roles
+        run: |
+          set -euo pipefail
+          ios=native/child/ios
+          build="$RUNNER_TEMP/mogumi-build"
+          out="$RUNNER_TEMP/mogumi-ipa"
+          number="$((GITHUB_RUN_NUMBER + 16))"
+          xcodebuild -project "$ios/YamoguChild.xcodeproj" -scheme YamoguChild -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$build" \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$number" build
+          app="$build/Build/Products/Release-iphoneos/YamoguChild.app"
+          plist="$app/Info.plist"
+          get() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
+          test "$(get CFBundleIdentifier)" = com.yamogu.child.preview
+          test "$(get CFBundleDisplayName)" = 'МОГУМИ'
+          test "$(get CFBundleVersion)" = "$number"
+          test "$(get MinimumOSVersion)" = 16.0
+          test -n "$(get NSCameraUsageDescription)"
+          test -n "$(get NSLocationAlwaysAndWhenInUseUsageDescription)"
+          get UIBackgroundModes | grep -qw location
+          lipo -archs "$app/$(get CFBundleExecutable)" | grep -qw arm64
+          test -s "$app/Assets.car"
+          cmp "$app/FamilySession.js" "$ios/Child/FamilySession.js"
+          mkdir -p "$out/Payload"
+          ditto "$app" "$out/Payload/YamoguChild.app"
+          (cd "$out" && zip -qr Mogumi-Family.ipa Payload && unzip -tq Mogumi-Family.ipa)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mogumi-Family-iOS
+          path: ${{ runner.temp }}/mogumi-ipa/Mogumi-Family.ipa
+          if-no-files-found: error
+          retention-days: 7
