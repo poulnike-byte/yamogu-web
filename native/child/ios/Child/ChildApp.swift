@@ -61,6 +61,19 @@ final class ChildViewController: UIViewController, WKNavigationDelegate, WKScrip
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         let config = WKWebViewConfiguration()
+        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+           let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           let encoded = try? JSONEncoder().encode(["build": build, "version": version]),
+           let metadata = String(data: encoded, encoding: .utf8) {
+            let source = """
+            if (location.origin === 'https://yamogu-child-170-168-15-222.sslip.io') {
+                window.YamoguIOSBuild = \(metadata);
+            }
+            """
+            config.userContentController.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+        }
         config.websiteDataStore = .default()
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"yamoguLocationV1")
         web = WKWebView(frame:.zero,configuration:config)
